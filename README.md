@@ -1,6 +1,6 @@
 # Multi-Window Fork.
 This is an experimental fork of raylib (currently synced with raylib 6.5-dev) that supports multiple windows.
-See the example 'core_multi_window' for info on how to create multiple windows (up to 4)
+See the example 'core_multi_window' for info on how to create multiple windows (there is no fixed limit on the number of windows)
 There are changes to the API that are not compatible with base raylib, and signifigant limitations to how windows are used and managed.
 This fork is not automatically synced with mainline raylib and is manually updated when time allows.
 Use this code at your own risk, testing is minimal.
@@ -28,7 +28,7 @@ int rlGetActiveContext(void);                                                   
   * Multiple windows are not supported with the software renderer (`GRAPHICS_API_OPENGL_SOFTWARE`).
 
 ### Limitations
-  * The max number of windows is set in config.h with `MAX_WINDOWS` (can be overridden with a compiler define). The default is 4
+  * There is no fixed window limit, windows are kept in a linked list. Window IDs are reused: a new window gets the lowest ID not in use. rlgl supports up to 255 contexts (windows) open at the same time.
   * Every window has it's own OpenGL context, but all window contexts share their objects. Textures, shaders, meshes and models only need to be loaded once (from any window) and can be used in every window. They stay valid while any window is open, so unload them before closing the last window. The default font, default texture and default shader are also shared.
   * Render textures (and any framebuffer created with rlLoadFramebuffer) are the exception: framebuffers can not be shared between OpenGL contexts. A render texture's `texture` can be drawn in any window, but BeginTextureMode only works in the window that loaded it (other windows get a warning and draw to the screen instead).
   * Meshes drawn in a window that did not load them use a slightly slower path (their vertex buffers are bound on every draw, because vertex array objects (VAOs) are not shared between contexts). For best performance, load meshes in the window that draws them most.

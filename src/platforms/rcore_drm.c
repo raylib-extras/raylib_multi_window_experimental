@@ -295,7 +295,7 @@ static void SetupFramebuffer(int width, int height); // Setup main framebuffer (
 // NOTE: By default, if KEY_ESCAPE pressed
 bool WindowShouldClose(void)
 {
-    if (CORE.Window[activeWindowContext].ready) return CORE.Window[activeWindowContext].shouldClose;
+    if (CORE.Window.ready) return CORE.Window.shouldClose;
     else return true;
 }
 
@@ -356,7 +356,7 @@ void SetWindowIcons(Image *images, int count)
 // Set title for window
 void SetWindowTitle(const char *title)
 {
-    CORE.Window[activeWindowContext].title = title;
+    CORE.Window.title = title;
 }
 
 // Set window position on screen (windowed mode)
@@ -374,15 +374,15 @@ void SetWindowMonitor(int monitor)
 // Set window minimum dimensions (FLAG_WINDOW_RESIZABLE)
 void SetWindowMinSize(int width, int height)
 {
-    CORE.Window[activeWindowContext].screenMin.width = width;
-    CORE.Window[activeWindowContext].screenMin.height = height;
+    CORE.Window.screenMin.width = width;
+    CORE.Window.screenMin.height = height;
 }
 
 // Set window maximum dimensions (FLAG_WINDOW_RESIZABLE)
 void SetWindowMaxSize(int width, int height)
 {
-    CORE.Window[activeWindowContext].screenMax.width = width;
-    CORE.Window[activeWindowContext].screenMax.height = height;
+    CORE.Window.screenMax.width = width;
+    CORE.Window.screenMax.height = height;
 }
 
 // Set window dimensions
@@ -591,7 +591,7 @@ void HideCursor(void)
 void EnableCursor(void)
 {
     // Set cursor position in the middle
-    SetMousePosition(CORE.Window[activeWindowContext].screen.width/2, CORE.Window[activeWindowContext].screen.height/2);
+    SetMousePosition(CORE.Window.screen.width/2, CORE.Window.screen.height/2);
 
     platform.cursorRelative = false;
     CORE.Input.Mouse.cursorLocked = false;
@@ -1119,7 +1119,7 @@ void PollInputEvents(void)
 
     // Check exit key, KEY_NULL disables it
     if ((CORE.Input.Keyboard.exitKey != KEY_NULL) &&
-        (CORE.Input.Keyboard.currentKeyState[CORE.Input.Keyboard.exitKey] == 1)) CORE.Window[activeWindowContext].shouldClose = true;
+        (CORE.Input.Keyboard.currentKeyState[CORE.Input.Keyboard.exitKey] == 1)) CORE.Window.shouldClose = true;
 
     // Register previous mouse position
     if (platform.cursorRelative) CORE.Input.Mouse.currentPosition = (Vector2){ 0.0f, 0.0f };
@@ -1174,7 +1174,7 @@ int InitPlatform(void)
 
     // Initialize graphic device: display/window and graphic context
     //----------------------------------------------------------------------------
-    FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE);
+    FLAG_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
 
 #if defined(DEFAULT_GRAPHIC_DEVICE_DRM)
     platform.fd = open(DEFAULT_GRAPHIC_DEVICE_DRM, O_RDWR);
@@ -1303,7 +1303,7 @@ int InitPlatform(void)
     }
 
     // If InitWindow should use the current mode find it in the connector's mode list
-    if ((CORE.Window[activeWindowContext].screen.width <= 0) || (CORE.Window[activeWindowContext].screen.height <= 0))
+    if ((CORE.Window.screen.width <= 0) || (CORE.Window.screen.height <= 0))
     {
         TRACELOG(LOG_TRACE, "DISPLAY: Selecting DRM connector mode for current used mode...");
 
@@ -1319,24 +1319,24 @@ int InitPlatform(void)
             return -1;
         }
 
-        CORE.Window[activeWindowContext].screen.width = CORE.Window[activeWindowContext].display.width;
-        CORE.Window[activeWindowContext].screen.height = CORE.Window[activeWindowContext].display.height;
+        CORE.Window.screen.width = CORE.Window.display.width;
+        CORE.Window.screen.height = CORE.Window.display.height;
     }
 
-    const bool allowInterlaced = FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_INTERLACED_HINT);
+    const bool allowInterlaced = FLAG_IS_SET(CORE.Window.flags, FLAG_INTERLACED_HINT);
     const int fps = (CORE.Time.target > 0)? (1.0/CORE.Time.target) : 60;
 
     // Try to find an exact matching mode
-    platform.modeIndex = FindExactConnectorMode(platform.connector, CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, fps, allowInterlaced);
+    platform.modeIndex = FindExactConnectorMode(platform.connector, CORE.Window.screen.width, CORE.Window.screen.height, fps, allowInterlaced);
 
     // If nothing found, try to find a nearly matching mode
-    if (platform.modeIndex < 0) platform.modeIndex = FindNearestConnectorMode(platform.connector, CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, fps, allowInterlaced);
+    if (platform.modeIndex < 0) platform.modeIndex = FindNearestConnectorMode(platform.connector, CORE.Window.screen.width, CORE.Window.screen.height, fps, allowInterlaced);
 
     // If nothing found, try to find an exactly matching mode including interlaced
-    if (platform.modeIndex < 0) platform.modeIndex = FindExactConnectorMode(platform.connector, CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, fps, true);
+    if (platform.modeIndex < 0) platform.modeIndex = FindExactConnectorMode(platform.connector, CORE.Window.screen.width, CORE.Window.screen.height, fps, true);
 
     // If nothing found, try to find a nearly matching mode including interlaced
-    if (platform.modeIndex < 0) platform.modeIndex = FindNearestConnectorMode(platform.connector, CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, fps, true);
+    if (platform.modeIndex < 0) platform.modeIndex = FindNearestConnectorMode(platform.connector, CORE.Window.screen.width, CORE.Window.screen.height, fps, true);
 
     // If nothing found, there is no suitable mode
     if (platform.modeIndex < 0)
@@ -1349,8 +1349,8 @@ int InitPlatform(void)
         return -1;
     }
 
-    CORE.Window[activeWindowContext].display.width = platform.connector->modes[platform.modeIndex].hdisplay;
-    CORE.Window[activeWindowContext].display.height = platform.connector->modes[platform.modeIndex].vdisplay;
+    CORE.Window.display.width = platform.connector->modes[platform.modeIndex].hdisplay;
+    CORE.Window.display.height = platform.connector->modes[platform.modeIndex].vdisplay;
 
     TRACELOG(LOG_INFO, "DISPLAY: Selected DRM connector mode %s (%ux%u%c@%u)", platform.connector->modes[platform.modeIndex].name,
         platform.connector->modes[platform.modeIndex].hdisplay, platform.connector->modes[platform.modeIndex].vdisplay,
@@ -1364,8 +1364,8 @@ int InitPlatform(void)
     if (platform.connector->count_modes > 0)
     {
         platform.modeIndex = 0;
-        CORE.Window[activeWindowContext].display.width = platform.connector->modes[0].hdisplay;
-        CORE.Window[activeWindowContext].display.height = platform.connector->modes[0].vdisplay;
+        CORE.Window.display.width = platform.connector->modes[0].hdisplay;
+        CORE.Window.display.height = platform.connector->modes[0].vdisplay;
 
         TRACELOG(LOG_INFO, "DISPLAY: Selected DRM connector mode %s (%ux%u%c@%u) for software rendering",
                  platform.connector->modes[0].name,
@@ -1385,8 +1385,8 @@ int InitPlatform(void)
 #endif
 
     // Use the width and height of the surface for render
-    CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width;
-    CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height;
+    CORE.Window.render.width = CORE.Window.screen.width;
+    CORE.Window.render.height = CORE.Window.screen.height;
 
     drmModeFreeResources(res);
     res = NULL;
@@ -1410,7 +1410,7 @@ int InitPlatform(void)
 
     EGLint samples = 0;
     EGLint sampleBuffer = 0;
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_MSAA_4X_HINT))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_MSAA_4X_HINT))
     {
         samples = 4;
         sampleBuffer = 1;
@@ -1566,10 +1566,10 @@ int InitPlatform(void)
 
     // At this point, manage render size vs screen size
     // NOTE: This function use and modify global module variables:
-    //  -> CORE.Window[activeWindowContext].screen.width/CORE.Window[activeWindowContext].screen.height
-    //  -> CORE.Window[activeWindowContext].render.width/CORE.Window[activeWindowContext].render.height
-    //  -> CORE.Window[activeWindowContext].screenScale
-    SetupFramebuffer(CORE.Window[activeWindowContext].display.width, CORE.Window[activeWindowContext].display.height);
+    //  -> CORE.Window.screen.width/CORE.Window.screen.height
+    //  -> CORE.Window.render.width/CORE.Window.render.height
+    //  -> CORE.Window.screenScale
+    SetupFramebuffer(CORE.Window.display.width, CORE.Window.display.height);
 
     // There must be at least one frame displayed before the buffers are swapped
     //eglSwapInterval(platform.device, 1);
@@ -1579,12 +1579,12 @@ int InitPlatform(void)
     // Check surface and context activation
     if (result != EGL_FALSE)
     {
-        CORE.Window[activeWindowContext].ready = true;
+        CORE.Window.ready = true;
 
-        CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width;
-        CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height;
-        CORE.Window[activeWindowContext].currentFbo.width = CORE.Window[activeWindowContext].render.width;
-        CORE.Window[activeWindowContext].currentFbo.height = CORE.Window[activeWindowContext].render.height;
+        CORE.Window.render.width = CORE.Window.screen.width;
+        CORE.Window.render.height = CORE.Window.screen.height;
+        CORE.Window.currentFbo.width = CORE.Window.render.width;
+        CORE.Window.currentFbo.height = CORE.Window.render.height;
     }
     else
     {
@@ -1598,42 +1598,42 @@ int InitPlatform(void)
 #else
     // At this point, manage render size vs screen size
     // NOTE: This function use and modify global module variables:
-    //  -> CORE.Window[activeWindowContext].screen.width/CORE.Window[activeWindowContext].screen.height
-    //  -> CORE.Window[activeWindowContext].render.width/CORE.Window[activeWindowContext].render.height
-    //  -> CORE.Window[activeWindowContext].screenScale
-    SetupFramebuffer(CORE.Window[activeWindowContext].display.width, CORE.Window[activeWindowContext].display.height);
+    //  -> CORE.Window.screen.width/CORE.Window.screen.height
+    //  -> CORE.Window.render.width/CORE.Window.render.height
+    //  -> CORE.Window.screenScale
+    SetupFramebuffer(CORE.Window.display.width, CORE.Window.display.height);
 
     // Setup window ready state for software rendering
-    CORE.Window[activeWindowContext].ready = true;
+    CORE.Window.ready = true;
 
-    CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width;
-    CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height;
-    CORE.Window[activeWindowContext].currentFbo.width = CORE.Window[activeWindowContext].render.width;
-    CORE.Window[activeWindowContext].currentFbo.height = CORE.Window[activeWindowContext].render.height;
+    CORE.Window.render.width = CORE.Window.screen.width;
+    CORE.Window.render.height = CORE.Window.screen.height;
+    CORE.Window.currentFbo.width = CORE.Window.render.width;
+    CORE.Window.currentFbo.height = CORE.Window.render.height;
 #endif
 
     TRACELOG(LOG_INFO, "DISPLAY: Device initialized successfully %s",
-        FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI)? "(HighDPI)" : "");
-    TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window[activeWindowContext].display.width, CORE.Window[activeWindowContext].display.height);
-    TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height);
-    TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
-    TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window[activeWindowContext].renderOffset.x, CORE.Window[activeWindowContext].renderOffset.y);
+        FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI)? "(HighDPI)" : "");
+    TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window.display.width, CORE.Window.display.height);
+    TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window.screen.width, CORE.Window.screen.height);
+    TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window.render.width, CORE.Window.render.height);
+    TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window.renderOffset.x, CORE.Window.renderOffset.y);
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED)) MinimizeWindow();
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED)) MinimizeWindow();
 
     // If graphic device is no properly initialized, end program
-    if (!CORE.Window[activeWindowContext].ready)
+    if (!CORE.Window.ready)
     {
         TRACELOG(LOG_FATAL, "PLATFORM: Failed to initialize graphic device");
         return -1;
     }
-    else SetWindowPosition(GetMonitorWidth(GetCurrentMonitor())/2 - CORE.Window[activeWindowContext].screen.width/2, GetMonitorHeight(GetCurrentMonitor())/2 - CORE.Window[activeWindowContext].screen.height/2);
+    else SetWindowPosition(GetMonitorWidth(GetCurrentMonitor())/2 - CORE.Window.screen.width/2, GetMonitorHeight(GetCurrentMonitor())/2 - CORE.Window.screen.height/2);
 
     // Set some default window flags
-    FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN);       // false
-    FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED);    // false
-    FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);      // true
-    FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED);    // false
+    FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_HIDDEN);       // false
+    FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MINIMIZED);    // false
+    FLAG_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);      // true
+    FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);    // false
 
     //----------------------------------------------------------------------------
     // Initialize timing system
@@ -1746,7 +1746,7 @@ void ClosePlatform(void)
         platform.fd = -1;
     }
 
-    CORE.Window[activeWindowContext].shouldClose = true; // Added to force threads to exit when the close window is called
+    CORE.Window.shouldClose = true; // Added to force threads to exit when the close window is called
 
     // Close the evdev devices
     if (platform.mouseFd != -1)
@@ -2383,24 +2383,24 @@ static void PollMouseEvents(void)
             // Basic movement
             if (event.code == ABS_X)
             {
-                CORE.Input.Mouse.currentPosition.x = (event.value - platform.absRange.x)*CORE.Window[activeWindowContext].screen.width/platform.absRange.width;    // Scale according to absRange
+                CORE.Input.Mouse.currentPosition.x = (event.value - platform.absRange.x)*CORE.Window.screen.width/platform.absRange.width;    // Scale according to absRange
 
                 // Update single touch position only if it's active and no MT events are being used
                 if (platform.touchActive[0] && !isMultitouch)
                 {
-                    platform.touchPosition[0].x = (event.value - platform.absRange.x)*CORE.Window[activeWindowContext].screen.width/platform.absRange.width;
+                    platform.touchPosition[0].x = (event.value - platform.absRange.x)*CORE.Window.screen.width/platform.absRange.width;
                     if (touchAction == -1) touchAction = 2;    // TOUCH_ACTION_MOVE
                 }
             }
 
             if (event.code == ABS_Y)
             {
-                CORE.Input.Mouse.currentPosition.y = (event.value - platform.absRange.y)*CORE.Window[activeWindowContext].screen.height/platform.absRange.height;  // Scale according to absRange
+                CORE.Input.Mouse.currentPosition.y = (event.value - platform.absRange.y)*CORE.Window.screen.height/platform.absRange.height;  // Scale according to absRange
 
                 // Update single touch position only if it's active and no MT events are being used
                 if (platform.touchActive[0] && !isMultitouch)
                 {
-                    platform.touchPosition[0].y = (event.value - platform.absRange.y)*CORE.Window[activeWindowContext].screen.height/platform.absRange.height;
+                    platform.touchPosition[0].y = (event.value - platform.absRange.y)*CORE.Window.screen.height/platform.absRange.height;
                     if (touchAction == -1) touchAction = 2;    // TOUCH_ACTION_MOVE
                 }
             }
@@ -2417,7 +2417,7 @@ static void PollMouseEvents(void)
                 isMultitouch = true;
                 if (platform.touchSlot < MAX_TOUCH_POINTS)
                 {
-                    platform.touchPosition[platform.touchSlot].x = (event.value - platform.absRange.x)*CORE.Window[activeWindowContext].screen.width/platform.absRange.width;
+                    platform.touchPosition[platform.touchSlot].x = (event.value - platform.absRange.x)*CORE.Window.screen.width/platform.absRange.width;
 
                     // If this slot is active, it's a move; If not, update the buffer for when it becomes active
                     // Only set to MOVE if a DOWN or UP event has not been detected this frame
@@ -2429,7 +2429,7 @@ static void PollMouseEvents(void)
             {
                 if (platform.touchSlot < MAX_TOUCH_POINTS)
                 {
-                    platform.touchPosition[platform.touchSlot].y = (event.value - platform.absRange.y)*CORE.Window[activeWindowContext].screen.height/platform.absRange.height;
+                    platform.touchPosition[platform.touchSlot].y = (event.value - platform.absRange.y)*CORE.Window.screen.height/platform.absRange.height;
 
                     // If this slot is active, it's a move; If not, update the buffer for when it becomes active
                     // Only set to MOVE if a DOWN or UP event have not been detected this frame
@@ -2561,12 +2561,12 @@ static void PollMouseEvents(void)
         if (!CORE.Input.Mouse.cursorLocked)
         {
             if (CORE.Input.Mouse.currentPosition.x < 0) CORE.Input.Mouse.currentPosition.x = 0;
-            if (CORE.Input.Mouse.currentPosition.x > CORE.Window[activeWindowContext].screen.width/CORE.Input.Mouse.scale.x)
-                CORE.Input.Mouse.currentPosition.x = CORE.Window[activeWindowContext].screen.width/CORE.Input.Mouse.scale.x;
+            if (CORE.Input.Mouse.currentPosition.x > CORE.Window.screen.width/CORE.Input.Mouse.scale.x)
+                CORE.Input.Mouse.currentPosition.x = CORE.Window.screen.width/CORE.Input.Mouse.scale.x;
 
             if (CORE.Input.Mouse.currentPosition.y < 0) CORE.Input.Mouse.currentPosition.y = 0;
-            if (CORE.Input.Mouse.currentPosition.y > CORE.Window[activeWindowContext].screen.height/CORE.Input.Mouse.scale.y)
-                CORE.Input.Mouse.currentPosition.y = CORE.Window[activeWindowContext].screen.height/CORE.Input.Mouse.scale.y;
+            if (CORE.Input.Mouse.currentPosition.y > CORE.Window.screen.height/CORE.Input.Mouse.scale.y)
+                CORE.Input.Mouse.currentPosition.y = CORE.Window.screen.height/CORE.Input.Mouse.scale.y;
         }
 
         // Repack active touches into CORE.Input.Touch
@@ -2703,80 +2703,80 @@ static int FindNearestConnectorMode(const drmModeConnector *connector, uint widt
 #endif
 
 // Compute framebuffer size relative to screen size and display size
-// NOTE: Global variables CORE.Window[activeWindowContext].render.width/CORE.Window[activeWindowContext].render.height and CORE.Window[activeWindowContext].renderOffset.x/CORE.Window[activeWindowContext].renderOffset.y can be modified
+// NOTE: Global variables CORE.Window.render.width/CORE.Window.render.height and CORE.Window.renderOffset.x/CORE.Window.renderOffset.y can be modified
 static void SetupFramebuffer(int width, int height)
 {
-    // Calculate CORE.Window[activeWindowContext].render.width and CORE.Window[activeWindowContext].render.height, using the display size (input params) and the desired screen size (global var)
-    if ((CORE.Window[activeWindowContext].screen.width > CORE.Window[activeWindowContext].display.width) || (CORE.Window[activeWindowContext].screen.height > CORE.Window[activeWindowContext].display.height))
+    // Calculate CORE.Window.render.width and CORE.Window.render.height, using the display size (input params) and the desired screen size (global var)
+    if ((CORE.Window.screen.width > CORE.Window.display.width) || (CORE.Window.screen.height > CORE.Window.display.height))
     {
-        TRACELOG(LOG_WARNING, "DISPLAY: Downscaling required: Screen size (%ix%i) is bigger than display size (%ix%i)", CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, CORE.Window[activeWindowContext].display.width, CORE.Window[activeWindowContext].display.height);
+        TRACELOG(LOG_WARNING, "DISPLAY: Downscaling required: Screen size (%ix%i) is bigger than display size (%ix%i)", CORE.Window.screen.width, CORE.Window.screen.height, CORE.Window.display.width, CORE.Window.display.height);
 
         // Downscaling to fit display with border-bars
-        float widthRatio = (float)CORE.Window[activeWindowContext].display.width/(float)CORE.Window[activeWindowContext].screen.width;
-        float heightRatio = (float)CORE.Window[activeWindowContext].display.height/(float)CORE.Window[activeWindowContext].screen.height;
+        float widthRatio = (float)CORE.Window.display.width/(float)CORE.Window.screen.width;
+        float heightRatio = (float)CORE.Window.display.height/(float)CORE.Window.screen.height;
 
         if (widthRatio <= heightRatio)
         {
-            CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].display.width;
-            CORE.Window[activeWindowContext].render.height = (int)round((float)CORE.Window[activeWindowContext].screen.height*widthRatio);
-            CORE.Window[activeWindowContext].renderOffset.x = 0;
-            CORE.Window[activeWindowContext].renderOffset.y = (CORE.Window[activeWindowContext].display.height - CORE.Window[activeWindowContext].render.height);
+            CORE.Window.render.width = CORE.Window.display.width;
+            CORE.Window.render.height = (int)round((float)CORE.Window.screen.height*widthRatio);
+            CORE.Window.renderOffset.x = 0;
+            CORE.Window.renderOffset.y = (CORE.Window.display.height - CORE.Window.render.height);
         }
         else
         {
-            CORE.Window[activeWindowContext].render.width = (int)round((float)CORE.Window[activeWindowContext].screen.width*heightRatio);
-            CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].display.height;
-            CORE.Window[activeWindowContext].renderOffset.x = (CORE.Window[activeWindowContext].display.width - CORE.Window[activeWindowContext].render.width);
-            CORE.Window[activeWindowContext].renderOffset.y = 0;
+            CORE.Window.render.width = (int)round((float)CORE.Window.screen.width*heightRatio);
+            CORE.Window.render.height = CORE.Window.display.height;
+            CORE.Window.renderOffset.x = (CORE.Window.display.width - CORE.Window.render.width);
+            CORE.Window.renderOffset.y = 0;
         }
 
         // Screen scaling required
-        float scaleRatio = (float)CORE.Window[activeWindowContext].render.width/(float)CORE.Window[activeWindowContext].screen.width;
-        CORE.Window[activeWindowContext].screenScale = MatrixScale(scaleRatio, scaleRatio, 1.0f);
+        float scaleRatio = (float)CORE.Window.render.width/(float)CORE.Window.screen.width;
+        CORE.Window.screenScale = MatrixScale(scaleRatio, scaleRatio, 1.0f);
 
         // NOTE: Rendering to full display resolution,
         // calculate above parameters for downscale matrix and offsets
-        CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].display.width;
-        CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].display.height;
+        CORE.Window.render.width = CORE.Window.display.width;
+        CORE.Window.render.height = CORE.Window.display.height;
 
-        TRACELOG(LOG_WARNING, "DISPLAY: Downscale matrix generated, content will be rendered at (%ix%i)", CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
+        TRACELOG(LOG_WARNING, "DISPLAY: Downscale matrix generated, content will be rendered at (%ix%i)", CORE.Window.render.width, CORE.Window.render.height);
     }
-    else if ((CORE.Window[activeWindowContext].screen.width < CORE.Window[activeWindowContext].display.width) || (CORE.Window[activeWindowContext].screen.height < CORE.Window[activeWindowContext].display.height))
+    else if ((CORE.Window.screen.width < CORE.Window.display.width) || (CORE.Window.screen.height < CORE.Window.display.height))
     {
         // Required screen size is smaller than display size
-        TRACELOG(LOG_INFO, "DISPLAY: Upscaling required: Screen size (%ix%i) smaller than display size (%ix%i)", CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, CORE.Window[activeWindowContext].display.width, CORE.Window[activeWindowContext].display.height);
+        TRACELOG(LOG_INFO, "DISPLAY: Upscaling required: Screen size (%ix%i) smaller than display size (%ix%i)", CORE.Window.screen.width, CORE.Window.screen.height, CORE.Window.display.width, CORE.Window.display.height);
 
-        if ((CORE.Window[activeWindowContext].screen.width == 0) || (CORE.Window[activeWindowContext].screen.height == 0))
+        if ((CORE.Window.screen.width == 0) || (CORE.Window.screen.height == 0))
         {
-            CORE.Window[activeWindowContext].screen.width = CORE.Window[activeWindowContext].display.width;
-            CORE.Window[activeWindowContext].screen.height = CORE.Window[activeWindowContext].display.height;
+            CORE.Window.screen.width = CORE.Window.display.width;
+            CORE.Window.screen.height = CORE.Window.display.height;
         }
 
         // Upscaling to fit display with border-bars
-        float displayRatio = (float)CORE.Window[activeWindowContext].display.width/(float)CORE.Window[activeWindowContext].display.height;
-        float screenRatio = (float)CORE.Window[activeWindowContext].screen.width/(float)CORE.Window[activeWindowContext].screen.height;
+        float displayRatio = (float)CORE.Window.display.width/(float)CORE.Window.display.height;
+        float screenRatio = (float)CORE.Window.screen.width/(float)CORE.Window.screen.height;
 
         if (displayRatio <= screenRatio)
         {
-            CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width;
-            CORE.Window[activeWindowContext].render.height = (int)round((float)CORE.Window[activeWindowContext].screen.width/displayRatio);
-            CORE.Window[activeWindowContext].renderOffset.x = 0;
-            CORE.Window[activeWindowContext].renderOffset.y = (CORE.Window[activeWindowContext].render.height - CORE.Window[activeWindowContext].screen.height);
+            CORE.Window.render.width = CORE.Window.screen.width;
+            CORE.Window.render.height = (int)round((float)CORE.Window.screen.width/displayRatio);
+            CORE.Window.renderOffset.x = 0;
+            CORE.Window.renderOffset.y = (CORE.Window.render.height - CORE.Window.screen.height);
         }
         else
         {
-            CORE.Window[activeWindowContext].render.width = (int)round((float)CORE.Window[activeWindowContext].screen.height*displayRatio);
-            CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height;
-            CORE.Window[activeWindowContext].renderOffset.x = (CORE.Window[activeWindowContext].render.width - CORE.Window[activeWindowContext].screen.width);
-            CORE.Window[activeWindowContext].renderOffset.y = 0;
+            CORE.Window.render.width = (int)round((float)CORE.Window.screen.height*displayRatio);
+            CORE.Window.render.height = CORE.Window.screen.height;
+            CORE.Window.renderOffset.x = (CORE.Window.render.width - CORE.Window.screen.width);
+            CORE.Window.renderOffset.y = 0;
         }
     }
     else
     {
-        CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width;
-        CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height;
-        CORE.Window[activeWindowContext].renderOffset.x = 0;
-        CORE.Window[activeWindowContext].renderOffset.y = 0;
+        CORE.Window.render.width = CORE.Window.screen.width;
+        CORE.Window.render.height = CORE.Window.screen.height;
+        CORE.Window.renderOffset.x = 0;
+        CORE.Window.renderOffset.y = 0;
     }
 }
 

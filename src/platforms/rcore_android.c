@@ -364,7 +364,7 @@ struct android_app *GetAndroidApp(void)
 // Check if application should close
 bool WindowShouldClose(void)
 {
-    if (CORE.Window[activeWindowContext].ready) return CORE.Window[activeWindowContext].shouldClose;
+    if (CORE.Window.ready) return CORE.Window.shouldClose;
     else return true;
 }
 
@@ -401,17 +401,17 @@ void RestoreWindow(void)
 // Set window configuration state using flags
 void SetWindowState(unsigned int flags)
 {
-    if (!CORE.Window[activeWindowContext].ready) TRACELOG(LOG_WARNING, "WINDOW: SetWindowState does nothing before window initialization, Use \"SetConfigFlags\" instead");
+    if (!CORE.Window.ready) TRACELOG(LOG_WARNING, "WINDOW: SetWindowState does nothing before window initialization, Use \"SetConfigFlags\" instead");
 
     // State change: FLAG_WINDOW_ALWAYS_RUN
-    if (FLAG_IS_SET(flags, FLAG_WINDOW_ALWAYS_RUN)) FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_ALWAYS_RUN);
+    if (FLAG_IS_SET(flags, FLAG_WINDOW_ALWAYS_RUN)) FLAG_SET(CORE.Window.flags, FLAG_WINDOW_ALWAYS_RUN);
 }
 
 // Clear window configuration state flags
 void ClearWindowState(unsigned int flags)
 {
     // State change: FLAG_WINDOW_ALWAYS_RUN
-    if (FLAG_IS_SET(flags, FLAG_WINDOW_ALWAYS_RUN)) FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_ALWAYS_RUN);
+    if (FLAG_IS_SET(flags, FLAG_WINDOW_ALWAYS_RUN)) FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_ALWAYS_RUN);
 }
 
 // Set icon for window
@@ -429,7 +429,7 @@ void SetWindowIcons(Image *images, int count)
 // Set title for window
 void SetWindowTitle(const char *title)
 {
-    CORE.Window[activeWindowContext].title = title;
+    CORE.Window.title = title;
 }
 
 // Set window position on screen (windowed mode)
@@ -447,15 +447,15 @@ void SetWindowMonitor(int monitor)
 // Set window minimum dimensions (FLAG_WINDOW_RESIZABLE)
 void SetWindowMinSize(int width, int height)
 {
-    CORE.Window[activeWindowContext].screenMin.width = width;
-    CORE.Window[activeWindowContext].screenMin.height = height;
+    CORE.Window.screenMin.width = width;
+    CORE.Window.screenMin.height = height;
 }
 
 // Set window maximum dimensions (FLAG_WINDOW_RESIZABLE)
 void SetWindowMaxSize(int width, int height)
 {
-    CORE.Window[activeWindowContext].screenMax.width = width;
-    CORE.Window[activeWindowContext].screenMax.height = height;
+    CORE.Window.screenMax.width = width;
+    CORE.Window.screenMax.height = height;
 }
 
 // Set window dimensions
@@ -622,7 +622,7 @@ void SetClipboardText(const char *text)
     // ClipData
     jclass clipDataClass = (*env)->FindClass(env, "android/content/ClipData");
     jmethodID newPlainText = (*env)->GetStaticMethodID(env, clipDataClass, "newPlainText", "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;");
-    const char *windowTitle = (CORE.Window[activeWindowContext].title != NULL) ? CORE.Window[activeWindowContext].title : "raylib";
+    const char *windowTitle = (CORE.Window.title != NULL) ? CORE.Window.title : "raylib";
     jstring label = (*env)->NewStringUTF(env, windowTitle);
     jstring textString = (*env)->NewStringUTF(env, text);
     jobject clip = (*env)->CallStaticObjectMethod(env, clipDataClass, newPlainText, label, textString);
@@ -742,7 +742,7 @@ void HideCursor(void)
 void EnableCursor(void)
 {
     // Set cursor position in the middle
-    SetMousePosition(CORE.Window[activeWindowContext].screen.width/2, CORE.Window[activeWindowContext].screen.height/2);
+    SetMousePosition(CORE.Window.screen.width/2, CORE.Window.screen.height/2);
 
     CORE.Input.Mouse.cursorLocked = false;
 }
@@ -751,7 +751,7 @@ void EnableCursor(void)
 void DisableCursor(void)
 {
     // Set cursor position in the middle
-    SetMousePosition(CORE.Window[activeWindowContext].screen.width/2, CORE.Window[activeWindowContext].screen.height/2);
+    SetMousePosition(CORE.Window.screen.width/2, CORE.Window.screen.height/2);
 
     CORE.Input.Mouse.cursorLocked = true;
 }
@@ -907,7 +907,7 @@ void PollInputEvents(void)
 
     // Poll Events (registered events) until TIMEOUT is reached which indicates there are no events left to poll
     // NOTE: Activity is paused if not enabled (platform.appEnabled) and always run flag is not set (FLAG_WINDOW_ALWAYS_RUN)
-    while ((pollResult = ALooper_pollOnce((platform.appEnabled || FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_ALWAYS_RUN))? 0 : -1, NULL, &pollEvents, ((void **)&platform.source)) > ALOOPER_POLL_TIMEOUT))
+    while ((pollResult = ALooper_pollOnce((platform.appEnabled || FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_ALWAYS_RUN))? 0 : -1, NULL, &pollEvents, ((void **)&platform.source)) > ALOOPER_POLL_TIMEOUT))
     {
         // Process this event
         if (platform.source != NULL) platform.source->process(platform.app, platform.source);
@@ -917,7 +917,7 @@ void PollInputEvents(void)
         // Android OS to relaunch the activity
         if (platform.app->destroyRequested != 0)
         {
-            CORE.Window[activeWindowContext].shouldClose = true;
+            CORE.Window.shouldClose = true;
             break;
         }
     }
@@ -932,8 +932,8 @@ int InitPlatform(void)
 {
     // Initialize display basic configuration
     //----------------------------------------------------------------------------
-    CORE.Window[activeWindowContext].currentFbo.width = CORE.Window[activeWindowContext].screen.width;
-    CORE.Window[activeWindowContext].currentFbo.height = CORE.Window[activeWindowContext].screen.height;
+    CORE.Window.currentFbo.width = CORE.Window.screen.width;
+    CORE.Window.currentFbo.height = CORE.Window.screen.height;
 
     // Set desired windows flags before initializing anything
     ANativeActivity_setWindowFlags(platform.app->activity, AWINDOW_FLAG_FULLSCREEN, 0);  //AWINDOW_FLAG_SCALED, AWINDOW_FLAG_DITHER
@@ -944,7 +944,7 @@ int InitPlatform(void)
     else if (orientation == ACONFIGURATION_ORIENTATION_LAND) TRACELOG(LOG_INFO, "ANDROID: Window orientation set as landscape");
 
     // TODO: Automatic orientation doesn't seem to work
-    if (CORE.Window[activeWindowContext].screen.width <= CORE.Window[activeWindowContext].screen.height)
+    if (CORE.Window.screen.width <= CORE.Window.screen.height)
     {
         AConfiguration_setOrientation(platform.app->config, ACONFIGURATION_ORIENTATION_PORT);
         TRACELOG(LOG_WARNING, "ANDROID: Window orientation changed to portrait");
@@ -961,10 +961,10 @@ int InitPlatform(void)
     //AConfiguration_getScreenLong(platform.app->config);
 
     // Set some default window flags
-    FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN);       // false
-    FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED);    // false
-    FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);      // true
-    FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED);    // false
+    FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_HIDDEN);       // false
+    FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MINIMIZED);    // false
+    FLAG_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);      // true
+    FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);    // false
     //----------------------------------------------------------------------------
 
     // Initialize App command system
@@ -990,7 +990,7 @@ int InitPlatform(void)
     int pollEvents = 0;
 
     // Wait for window to be initialized (display and context)
-    while (!CORE.Window[activeWindowContext].ready)
+    while (!CORE.Window.ready)
     {
         // Process events until TIMEOUT is reached, which indicates no more events queued
         while ((pollResult = ALooper_pollOnce(0, NULL, &pollEvents, ((void **)&platform.source)) > ALOOPER_POLL_TIMEOUT))
@@ -999,7 +999,7 @@ int InitPlatform(void)
             if (platform.source != NULL) platform.source->process(platform.app, platform.source);
 
             // NOTE: It's highly likely destroyRequested will never be non-zero at the start of the activity lifecycle
-            //if (platform.app->destroyRequested != 0) CORE.Window[activeWindowContext].shouldClose = true;
+            //if (platform.app->destroyRequested != 0) CORE.Window.shouldClose = true;
         }
     }
 
@@ -1046,11 +1046,11 @@ void ClosePlatform(void)
 // NOTE: returns false in case graphic device could not be created
 static int InitGraphicsDevice(void)
 {
-    FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE);
+    FLAG_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
 
     EGLint samples = 0;
     EGLint sampleBuffer = 0;
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_MSAA_4X_HINT))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_MSAA_4X_HINT))
     {
         samples = 4;
         sampleBuffer = 1;
@@ -1118,12 +1118,12 @@ static int InitGraphicsDevice(void)
 
     // At this point render size vs screen size needs to be managed
     // NOTE: This function use and modify global module variables:
-    //  -> CORE.Window[activeWindowContext].screen.width/CORE.Window[activeWindowContext].screen.height
-    //  -> CORE.Window[activeWindowContext].render.width/CORE.Window[activeWindowContext].render.height
-    //  -> CORE.Window[activeWindowContext].screenScale
-    SetupFramebuffer(CORE.Window[activeWindowContext].display.width, CORE.Window[activeWindowContext].display.height);
+    //  -> CORE.Window.screen.width/CORE.Window.screen.height
+    //  -> CORE.Window.render.width/CORE.Window.render.height
+    //  -> CORE.Window.screenScale
+    SetupFramebuffer(CORE.Window.display.width, CORE.Window.display.height);
 
-    ANativeWindow_setBuffersGeometry(platform.app->window, CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height, displayFormat);
+    ANativeWindow_setBuffersGeometry(platform.app->window, CORE.Window.render.width, CORE.Window.render.height, displayFormat);
     //ANativeWindow_setBuffersGeometry(platform.app->window, 0, 0, displayFormat);       // Force use of native display size
 
     platform.surface = eglCreateWindowSurface(platform.device, platform.config, platform.app->window, NULL);
@@ -1138,25 +1138,25 @@ static int InitGraphicsDevice(void)
     }
     else
     {
-        CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width;
-        CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height;
-        CORE.Window[activeWindowContext].currentFbo.width = CORE.Window[activeWindowContext].render.width;
-        CORE.Window[activeWindowContext].currentFbo.height = CORE.Window[activeWindowContext].render.height;
+        CORE.Window.render.width = CORE.Window.screen.width;
+        CORE.Window.render.height = CORE.Window.screen.height;
+        CORE.Window.currentFbo.width = CORE.Window.render.width;
+        CORE.Window.currentFbo.height = CORE.Window.render.height;
 
         TRACELOG(LOG_INFO, "DISPLAY: Device initialized successfully");
-        TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window[activeWindowContext].display.width, CORE.Window[activeWindowContext].display.height);
-        TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height);
-        TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
-        TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window[activeWindowContext].renderOffset.x, CORE.Window[activeWindowContext].renderOffset.y);
+        TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window.display.width, CORE.Window.display.height);
+        TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window.screen.width, CORE.Window.screen.height);
+        TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window.render.width, CORE.Window.render.height);
+        TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window.renderOffset.x, CORE.Window.renderOffset.y);
     }
 
     // Load OpenGL extensions
     // NOTE: GL procedures address loader is required to load extensions
     rlLoadExtensions(eglGetProcAddress);
 
-    CORE.Window[activeWindowContext].ready = true;
+    CORE.Window.ready = true;
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED)) MinimizeWindow();
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED)) MinimizeWindow();
 
     return 0;
 }
@@ -1185,8 +1185,8 @@ static void AndroidCommandCallback(struct android_app *app, int32_t cmd)
                     // context rebinding if the screen is scaled unless offsets are added. There's probably a more
                     // appropriate way to fix this
                     ANativeWindow_setBuffersGeometry(app->window,
-                        CORE.Window[activeWindowContext].render.width + CORE.Window[activeWindowContext].renderOffset.x,
-                        CORE.Window[activeWindowContext].render.height + CORE.Window[activeWindowContext].renderOffset.y,
+                        CORE.Window.render.width + CORE.Window.renderOffset.x,
+                        CORE.Window.render.height + CORE.Window.renderOffset.y,
                         displayFormat);
 
                     // Recreate display surface and re-attach OpenGL context
@@ -1197,19 +1197,19 @@ static void AndroidCommandCallback(struct android_app *app, int32_t cmd)
                 }
                 else
                 {
-                    CORE.Window[activeWindowContext].display.width = ANativeWindow_getWidth(platform.app->window);
-                    CORE.Window[activeWindowContext].display.height = ANativeWindow_getHeight(platform.app->window);
+                    CORE.Window.display.width = ANativeWindow_getWidth(platform.app->window);
+                    CORE.Window.display.height = ANativeWindow_getHeight(platform.app->window);
 
                     // Initialize graphics device (display device and OpenGL context)
                     InitGraphicsDevice();
 
                     // Initialize OpenGL context (states and resources)
-                    // NOTE: CORE.Window[activeWindowContext].currentFbo.width and CORE.Window[activeWindowContext].currentFbo.height not used, stored as globals in rlgl
-                    rlglInit(CORE.Window[activeWindowContext].currentFbo.width, CORE.Window[activeWindowContext].currentFbo.height);
+                    // NOTE: CORE.Window.currentFbo.width and CORE.Window.currentFbo.height not used, stored as globals in rlgl
+                    rlglInit(CORE.Window.currentFbo.width, CORE.Window.currentFbo.height);
 
                     // Setup default viewport
-                    // NOTE: It updated CORE.Window[activeWindowContext].render.width and CORE.Window[activeWindowContext].render.height
-                    SetupViewport(CORE.Window[activeWindowContext].currentFbo.width, CORE.Window[activeWindowContext].currentFbo.height);
+                    // NOTE: It updated CORE.Window.render.width and CORE.Window.render.height
+                    SetupViewport(CORE.Window.currentFbo.width, CORE.Window.currentFbo.height);
 
                     // Initialize hi-res timer
                     InitTimer();
@@ -1222,7 +1222,7 @@ static void AndroidCommandCallback(struct android_app *app, int32_t cmd)
                     // Set font white rectangle for shapes drawing, so shapes and text can be batched together
                     // WARNING: rshapes module is required, if not available, default internal white rectangle is used
                     Rectangle rec = GetFontDefault().recs[95];
-                    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_MSAA_4X_HINT))
+                    if (FLAG_IS_SET(CORE.Window.flags, FLAG_MSAA_4X_HINT))
                     {
                         // NOTE: Trying to maxime rec padding to avoid pixel bleeding on MSAA filtering
                         SetShapesTexture(GetFontDefault().texture, (Rectangle){ rec.x + 2, rec.y + 2, 1, 1 });
@@ -1250,14 +1250,14 @@ static void AndroidCommandCallback(struct android_app *app, int32_t cmd)
         case APP_CMD_GAINED_FOCUS:
         {
             platform.appEnabled = true;
-            FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED);
+            FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
             //ResumeMusicStream();
         } break;
         case APP_CMD_PAUSE: break;
         case APP_CMD_LOST_FOCUS:
         {
             platform.appEnabled = false;
-            FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED);
+            FLAG_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
             //PauseMusicStream();
         } break;
         case APP_CMD_TERM_WINDOW:
@@ -1472,11 +1472,11 @@ static int32_t AndroidInputCallback(struct android_app *app, AInputEvent *event)
         // Register touch points position
         touchRaw.position[i] = (Vector2){ AMotionEvent_getX(event, i), AMotionEvent_getY(event, i) };
 
-        // Normalize CORE.Input.Touch.position[i] for CORE.Window[activeWindowContext].screen.width and CORE.Window[activeWindowContext].screen.height
-        float widthRatio = (float)(CORE.Window[activeWindowContext].screen.width + CORE.Window[activeWindowContext].renderOffset.x)/(float)CORE.Window[activeWindowContext].display.width;
-        float heightRatio = (float)(CORE.Window[activeWindowContext].screen.height + CORE.Window[activeWindowContext].renderOffset.y)/(float)CORE.Window[activeWindowContext].display.height;
-        touchRaw.position[i].x = touchRaw.position[i].x*widthRatio - (float)CORE.Window[activeWindowContext].renderOffset.x/2;
-        touchRaw.position[i].y = touchRaw.position[i].y*heightRatio - (float)CORE.Window[activeWindowContext].renderOffset.y/2;
+        // Normalize CORE.Input.Touch.position[i] for CORE.Window.screen.width and CORE.Window.screen.height
+        float widthRatio = (float)(CORE.Window.screen.width + CORE.Window.renderOffset.x)/(float)CORE.Window.display.width;
+        float heightRatio = (float)(CORE.Window.screen.height + CORE.Window.renderOffset.y)/(float)CORE.Window.display.height;
+        touchRaw.position[i].x = touchRaw.position[i].x*widthRatio - (float)CORE.Window.renderOffset.x/2;
+        touchRaw.position[i].y = touchRaw.position[i].y*heightRatio - (float)CORE.Window.renderOffset.y/2;
     }
 
     int32_t action = AMotionEvent_getAction(event);
@@ -1597,80 +1597,80 @@ static int32_t AndroidInputCallback(struct android_app *app, AInputEvent *event)
 }
 
 // Compute framebuffer size relative to screen size and display size
-// NOTE: Global variables CORE.Window[activeWindowContext].render.width/CORE.Window[activeWindowContext].render.height and CORE.Window[activeWindowContext].renderOffset.x/CORE.Window[activeWindowContext].renderOffset.y can be modified
+// NOTE: Global variables CORE.Window.render.width/CORE.Window.render.height and CORE.Window.renderOffset.x/CORE.Window.renderOffset.y can be modified
 static void SetupFramebuffer(int width, int height)
 {
-    // Calculate CORE.Window[activeWindowContext].render.width and CORE.Window[activeWindowContext].render.height, having the display size (input params) and the desired screen size (global var)
-    if ((CORE.Window[activeWindowContext].screen.width > CORE.Window[activeWindowContext].display.width) || (CORE.Window[activeWindowContext].screen.height > CORE.Window[activeWindowContext].display.height))
+    // Calculate CORE.Window.render.width and CORE.Window.render.height, having the display size (input params) and the desired screen size (global var)
+    if ((CORE.Window.screen.width > CORE.Window.display.width) || (CORE.Window.screen.height > CORE.Window.display.height))
     {
-        TRACELOG(LOG_WARNING, "DISPLAY: Downscaling required: Screen size (%ix%i) is bigger than display size (%ix%i)", CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, CORE.Window[activeWindowContext].display.width, CORE.Window[activeWindowContext].display.height);
+        TRACELOG(LOG_WARNING, "DISPLAY: Downscaling required: Screen size (%ix%i) is bigger than display size (%ix%i)", CORE.Window.screen.width, CORE.Window.screen.height, CORE.Window.display.width, CORE.Window.display.height);
 
         // Downscaling to fit display with border-bars
-        float widthRatio = (float)CORE.Window[activeWindowContext].display.width/(float)CORE.Window[activeWindowContext].screen.width;
-        float heightRatio = (float)CORE.Window[activeWindowContext].display.height/(float)CORE.Window[activeWindowContext].screen.height;
+        float widthRatio = (float)CORE.Window.display.width/(float)CORE.Window.screen.width;
+        float heightRatio = (float)CORE.Window.display.height/(float)CORE.Window.screen.height;
 
         if (widthRatio <= heightRatio)
         {
-            CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].display.width;
-            CORE.Window[activeWindowContext].render.height = (int)round((float)CORE.Window[activeWindowContext].screen.height*widthRatio);
-            CORE.Window[activeWindowContext].renderOffset.x = 0;
-            CORE.Window[activeWindowContext].renderOffset.y = (CORE.Window[activeWindowContext].display.height - CORE.Window[activeWindowContext].render.height);
+            CORE.Window.render.width = CORE.Window.display.width;
+            CORE.Window.render.height = (int)round((float)CORE.Window.screen.height*widthRatio);
+            CORE.Window.renderOffset.x = 0;
+            CORE.Window.renderOffset.y = (CORE.Window.display.height - CORE.Window.render.height);
         }
         else
         {
-            CORE.Window[activeWindowContext].render.width = (int)round((float)CORE.Window[activeWindowContext].screen.width*heightRatio);
-            CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].display.height;
-            CORE.Window[activeWindowContext].renderOffset.x = (CORE.Window[activeWindowContext].display.width - CORE.Window[activeWindowContext].render.width);
-            CORE.Window[activeWindowContext].renderOffset.y = 0;
+            CORE.Window.render.width = (int)round((float)CORE.Window.screen.width*heightRatio);
+            CORE.Window.render.height = CORE.Window.display.height;
+            CORE.Window.renderOffset.x = (CORE.Window.display.width - CORE.Window.render.width);
+            CORE.Window.renderOffset.y = 0;
         }
 
         // Screen scaling required
-        float scaleRatio = (float)CORE.Window[activeWindowContext].render.width/(float)CORE.Window[activeWindowContext].screen.width;
-        CORE.Window[activeWindowContext].screenScale = MatrixScale(scaleRatio, scaleRatio, 1.0f);
+        float scaleRatio = (float)CORE.Window.render.width/(float)CORE.Window.screen.width;
+        CORE.Window.screenScale = MatrixScale(scaleRatio, scaleRatio, 1.0f);
 
         // NOTE: Rendering to full display resolution
         // Above parameters need to be calculate for downscale matrix and offsets
-        CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].display.width;
-        CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].display.height;
+        CORE.Window.render.width = CORE.Window.display.width;
+        CORE.Window.render.height = CORE.Window.display.height;
 
-        TRACELOG(LOG_WARNING, "DISPLAY: Downscale matrix generated, content will be rendered at (%ix%i)", CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
+        TRACELOG(LOG_WARNING, "DISPLAY: Downscale matrix generated, content will be rendered at (%ix%i)", CORE.Window.render.width, CORE.Window.render.height);
     }
-    else if ((CORE.Window[activeWindowContext].screen.width < CORE.Window[activeWindowContext].display.width) || (CORE.Window[activeWindowContext].screen.height < CORE.Window[activeWindowContext].display.height))
+    else if ((CORE.Window.screen.width < CORE.Window.display.width) || (CORE.Window.screen.height < CORE.Window.display.height))
     {
         // Required screen size is smaller than display size
-        TRACELOG(LOG_INFO, "DISPLAY: Upscaling required: Screen size (%ix%i) smaller than display size (%ix%i)", CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, CORE.Window[activeWindowContext].display.width, CORE.Window[activeWindowContext].display.height);
+        TRACELOG(LOG_INFO, "DISPLAY: Upscaling required: Screen size (%ix%i) smaller than display size (%ix%i)", CORE.Window.screen.width, CORE.Window.screen.height, CORE.Window.display.width, CORE.Window.display.height);
 
-        if ((CORE.Window[activeWindowContext].screen.width == 0) || (CORE.Window[activeWindowContext].screen.height == 0))
+        if ((CORE.Window.screen.width == 0) || (CORE.Window.screen.height == 0))
         {
-            CORE.Window[activeWindowContext].screen.width = CORE.Window[activeWindowContext].display.width;
-            CORE.Window[activeWindowContext].screen.height = CORE.Window[activeWindowContext].display.height;
+            CORE.Window.screen.width = CORE.Window.display.width;
+            CORE.Window.screen.height = CORE.Window.display.height;
         }
 
         // Upscaling to fit display with border-bars
-        float displayRatio = (float)CORE.Window[activeWindowContext].display.width/(float)CORE.Window[activeWindowContext].display.height;
-        float screenRatio = (float)CORE.Window[activeWindowContext].screen.width/(float)CORE.Window[activeWindowContext].screen.height;
+        float displayRatio = (float)CORE.Window.display.width/(float)CORE.Window.display.height;
+        float screenRatio = (float)CORE.Window.screen.width/(float)CORE.Window.screen.height;
 
         if (displayRatio <= screenRatio)
         {
-            CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width;
-            CORE.Window[activeWindowContext].render.height = (int)round((float)CORE.Window[activeWindowContext].screen.width/displayRatio);
-            CORE.Window[activeWindowContext].renderOffset.x = 0;
-            CORE.Window[activeWindowContext].renderOffset.y = (CORE.Window[activeWindowContext].render.height - CORE.Window[activeWindowContext].screen.height);
+            CORE.Window.render.width = CORE.Window.screen.width;
+            CORE.Window.render.height = (int)round((float)CORE.Window.screen.width/displayRatio);
+            CORE.Window.renderOffset.x = 0;
+            CORE.Window.renderOffset.y = (CORE.Window.render.height - CORE.Window.screen.height);
         }
         else
         {
-            CORE.Window[activeWindowContext].render.width = (int)round((float)CORE.Window[activeWindowContext].screen.height*displayRatio);
-            CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height;
-            CORE.Window[activeWindowContext].renderOffset.x = (CORE.Window[activeWindowContext].render.width - CORE.Window[activeWindowContext].screen.width);
-            CORE.Window[activeWindowContext].renderOffset.y = 0;
+            CORE.Window.render.width = (int)round((float)CORE.Window.screen.height*displayRatio);
+            CORE.Window.render.height = CORE.Window.screen.height;
+            CORE.Window.renderOffset.x = (CORE.Window.render.width - CORE.Window.screen.width);
+            CORE.Window.renderOffset.y = 0;
         }
     }
     else
     {
-        CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width;
-        CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height;
-        CORE.Window[activeWindowContext].renderOffset.x = 0;
-        CORE.Window[activeWindowContext].renderOffset.y = 0;
+        CORE.Window.render.width = CORE.Window.screen.width;
+        CORE.Window.render.height = CORE.Window.screen.height;
+        CORE.Window.renderOffset.x = 0;
+        CORE.Window.renderOffset.y = 0;
     }
 }
 

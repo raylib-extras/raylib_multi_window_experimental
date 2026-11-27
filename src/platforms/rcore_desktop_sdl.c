@@ -126,12 +126,17 @@ typedef struct {
 extern CoreData CORE;                   // Global CORE state context
 
 static PlatformData platform = { 0 };   // Platform specific data
-static PlatformWindowData platformWindow[MAX_WINDOWS] = { 0 }; // multi-window: Platform window data, one per window
-static int platformWindowCount = 0;                     // multi-window: Number of SDL windows created
+static PlatformWindowData platformWindow = { 0 };   // multi-window: Active window platform data
+static int platformWindowCount = 0;                 // multi-window: Number of SDL windows created
 
 // multi-window: SDL platform supports multiple windows (not available with software renderer)
+// NOTE: Active window platform data is stored in platformWindow,
+// other windows data is stored in rcore window context list (swapped on window context switch)
 #if !defined(GRAPHICS_API_OPENGL_SOFTWARE)
     #define PLATFORM_SUPPORTS_MULTI_WINDOW
+    #define PLATFORM_WINDOW_DATA platformWindow
+
+static void *GetWindowContextPlatformData(int windowId);    // [rcore] Get window platform data (platformWindow for the active window)
 #endif
 
 static const KeyboardKey mapScancodeToKey[SCANCODE_MAPPED_NUM] = {
@@ -369,7 +374,7 @@ SDL_Surface *SDL_CreateRGBSurface(Uint32 flags, int width, int height, int depth
 // returns 0 on success or a negative error code on failure
 int SDL_GetDisplayDPI(int displayIndex, float *ddpi, float *hdpi, float *vdpi)
 {
-    float dpi = SDL_GetWindowDisplayScale(platformWindow[activeWindowContext].window)*96.0;
+    float dpi = SDL_GetWindowDisplayScale(platformWindow.window)*96.0;
 
     if (ddpi != NULL) *ddpi = dpi;
     if (hdpi != NULL) *hdpi = dpi;
@@ -408,7 +413,7 @@ int SDL_SetRelativeMouseMode_Adapter(SDL_bool enabled)
 {
     // SDL_SetWindowRelativeMouseMode(SDL_Window *window, bool enabled)
     // \returns true on success or false on failure; call SDL_GetError() for more
-    if (SDL_SetWindowRelativeMouseMode(platformWindow[activeWindowContext].window, enabled))
+    if (SDL_SetWindowRelativeMouseMode(platformWindow.window, enabled))
     {
         return 0; // success
     }
@@ -422,7 +427,7 @@ int SDL_SetRelativeMouseMode_Adapter(SDL_bool enabled)
 
 bool SDL_GetRelativeMouseMode_Adapter(void)
 {
-    return SDL_GetWindowRelativeMouseMode(platformWindow[activeWindowContext].window);
+    return SDL_GetWindowRelativeMouseMode(platformWindow.window);
 }
 
 #define SDL_GetRelativeMouseMode SDL_GetRelativeMouseMode_Adapter
@@ -474,14 +479,14 @@ static void UpdateTouchPointsSDL(SDL_TouchFingerEvent event); // Update CORE inp
 // Check if application should close
 bool WindowShouldClose(void)
 {
-    if (CORE.Window[activeWindowContext].ready) return CORE.Window[activeWindowContext].shouldClose;
+    if (CORE.Window.ready) return CORE.Window.shouldClose;
     else return true;
 }
 
 // Toggle fullscreen mode
 void ToggleFullscreen(void)
 {
-    const int monitor = SDL_GetWindowDisplayIndex(platformWindow[activeWindowContext].window);
+    const int monitor = SDL_GetWindowDisplayIndex(platformWindow.window);
 
 #if defined(USING_VERSION_SDL3) // SDL3 Migration: Monitor is an id instead of index now, returns 0 on failure
     if (SDL_GetDisplayProperties(monitor) != 0) // Returns 0 on failure, so a value other than zero indicates that the monitor id is valid
@@ -489,15 +494,15 @@ void ToggleFullscreen(void)
     if ((monitor >= 0) && (monitor < SDL_GetNumVideoDisplays()))
 #endif
     {
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE))
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE))
         {
-            SDL_SetWindowFullscreen(platformWindow[activeWindowContext].window, 0);
-            FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE);
+            SDL_SetWindowFullscreen(platformWindow.window, 0);
+            FLAG_CLEAR(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
         }
         else
         {
-            SDL_SetWindowFullscreen(platformWindow[activeWindowContext].window, SDL_WINDOW_FULLSCREEN);
-            FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE);
+            SDL_SetWindowFullscreen(platformWindow.window, SDL_WINDOW_FULLSCREEN);
+            FLAG_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
         }
     }
     else TRACELOG(LOG_WARNING, "SDL: Failed to find selected monitor");
@@ -506,7 +511,7 @@ void ToggleFullscreen(void)
 // Toggle borderless windowed mode
 void ToggleBorderlessWindowed(void)
 {
-    const int monitor = SDL_GetWindowDisplayIndex(platformWindow[activeWindowContext].window);
+    const int monitor = SDL_GetWindowDisplayIndex(platformWindow.window);
 
 #if defined(USING_VERSION_SDL3) // SDL3 Migration: Monitor is an id instead of index now, returns 0 on failure
     if (SDL_GetDisplayProperties(monitor) != 0) // Returns 0 on failure, so a value other than zero indicates that the monitor id is valid
@@ -514,15 +519,15 @@ void ToggleBorderlessWindowed(void)
     if ((monitor >= 0) && (monitor < SDL_GetNumVideoDisplays()))
 #endif
     {
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE))
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE))
         {
-            SDL_SetWindowFullscreen(platformWindow[activeWindowContext].window, 0);
-            FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE);
+            SDL_SetWindowFullscreen(platformWindow.window, 0);
+            FLAG_CLEAR(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE);
         }
         else
         {
-            SDL_SetWindowFullscreen(platformWindow[activeWindowContext].window, SDL_WINDOW_FULLSCREEN_DESKTOP);
-            FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE);
+            SDL_SetWindowFullscreen(platformWindow.window, SDL_WINDOW_FULLSCREEN_DESKTOP);
+            FLAG_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE);
         }
     }
     else TRACELOG(LOG_WARNING, "SDL: Failed to find selected monitor");
@@ -531,30 +536,30 @@ void ToggleBorderlessWindowed(void)
 // Set window state: maximized, if resizable
 void MaximizeWindow(void)
 {
-    SDL_MaximizeWindow(platformWindow[activeWindowContext].window);
-    if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED)) FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);
+    SDL_MaximizeWindow(platformWindow.window);
+    if (!FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED)) FLAG_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);
 }
 
 // Set window state: minimized
 void MinimizeWindow(void)
 {
-    SDL_MinimizeWindow(platformWindow[activeWindowContext].window);
-    if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED)) FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED);
+    SDL_MinimizeWindow(platformWindow.window);
+    if (!FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED)) FLAG_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED);
 }
 
 // Restore window from being minimized/maximized
 void RestoreWindow(void)
 {
-    SDL_RestoreWindow(platformWindow[activeWindowContext].window);
-    // CORE.Window[activeWindowContext].flags will be removed on PollInputEvents()
+    SDL_RestoreWindow(platformWindow.window);
+    // CORE.Window.flags will be removed on PollInputEvents()
 }
 
 // Set window configuration state using flags
 void SetWindowState(unsigned int flags)
 {
-    if (!CORE.Window[activeWindowContext].ready) TRACELOG(LOG_WARNING, "WINDOW: SetWindowState does nothing before window initialization, Use \"SetConfigFlags\" instead");
+    if (!CORE.Window.ready) TRACELOG(LOG_WARNING, "WINDOW: SetWindowState does nothing before window initialization, Use \"SetConfigFlags\" instead");
 
-    FLAG_SET(CORE.Window[activeWindowContext].flags, flags);
+    FLAG_SET(CORE.Window.flags, flags);
 
     if (FLAG_IS_SET(flags, FLAG_VSYNC_HINT))
     {
@@ -562,7 +567,7 @@ void SetWindowState(unsigned int flags)
     }
     if (FLAG_IS_SET(flags, FLAG_FULLSCREEN_MODE))
     {
-        const int monitor = SDL_GetWindowDisplayIndex(platformWindow[activeWindowContext].window);
+        const int monitor = SDL_GetWindowDisplayIndex(platformWindow.window);
 
     #if defined(USING_VERSION_SDL3) // SDL3 Migration: Monitor is an id instead of index now, returns 0 on failure
         if (SDL_GetDisplayProperties(monitor) != 0) // Returns 0 on failure, so a value other than zero indicates that the monitor id is valid
@@ -570,30 +575,30 @@ void SetWindowState(unsigned int flags)
         if ((monitor >= 0) && (monitor < SDL_GetNumVideoDisplays()))
     #endif
         {
-            SDL_SetWindowFullscreen(platformWindow[activeWindowContext].window, SDL_WINDOW_FULLSCREEN);
-            FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE);
+            SDL_SetWindowFullscreen(platformWindow.window, SDL_WINDOW_FULLSCREEN);
+            FLAG_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
         }
         else TRACELOG(LOG_WARNING, "SDL: Failed to find selected monitor");
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_RESIZABLE))
     {
-        SDL_SetWindowResizable(platformWindow[activeWindowContext].window, SDL_TRUE);
+        SDL_SetWindowResizable(platformWindow.window, SDL_TRUE);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_UNDECORATED))
     {
-        SDL_SetWindowBordered(platformWindow[activeWindowContext].window, SDL_FALSE);
+        SDL_SetWindowBordered(platformWindow.window, SDL_FALSE);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_HIDDEN))
     {
-        SDL_HideWindow(platformWindow[activeWindowContext].window);
+        SDL_HideWindow(platformWindow.window);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_MINIMIZED))
     {
-        SDL_MinimizeWindow(platformWindow[activeWindowContext].window);
+        SDL_MinimizeWindow(platformWindow.window);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_MAXIMIZED))
     {
-        SDL_MaximizeWindow(platformWindow[activeWindowContext].window);
+        SDL_MaximizeWindow(platformWindow.window);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_UNFOCUSED))
     {
@@ -601,11 +606,11 @@ void SetWindowState(unsigned int flags)
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_TOPMOST))
     {
-        SDL_SetWindowAlwaysOnTop(platformWindow[activeWindowContext].window, SDL_FALSE);
+        SDL_SetWindowAlwaysOnTop(platformWindow.window, SDL_FALSE);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_ALWAYS_RUN))
     {
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_ALWAYS_RUN);
+        FLAG_SET(CORE.Window.flags, FLAG_WINDOW_ALWAYS_RUN);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_TRANSPARENT))
     {
@@ -618,12 +623,12 @@ void SetWindowState(unsigned int flags)
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_MOUSE_PASSTHROUGH))
     {
-        //SDL_SetWindowGrab(platformWindow[activeWindowContext].window, SDL_FALSE);
+        //SDL_SetWindowGrab(platformWindow.window, SDL_FALSE);
         TRACELOG(LOG_WARNING, "SetWindowState() - FLAG_WINDOW_MOUSE_PASSTHROUGH is not supported on PLATFORM_DESKTOP_SDL");
     }
     if (FLAG_IS_SET(flags, FLAG_BORDERLESS_WINDOWED_MODE))
     {
-        const int monitor = SDL_GetWindowDisplayIndex(platformWindow[activeWindowContext].window);
+        const int monitor = SDL_GetWindowDisplayIndex(platformWindow.window);
 
     #if defined(USING_VERSION_SDL3) // SDL3 Migration: Monitor is an id instead of index now, returns 0 on failure
         if (SDL_GetDisplayProperties(monitor) != 0) // Returns 0 on failure, so a value other than zero indicates that the monitor id is valid
@@ -631,7 +636,7 @@ void SetWindowState(unsigned int flags)
         if ((monitor >= 0) && (monitor < SDL_GetNumVideoDisplays()))
     #endif
         {
-            SDL_SetWindowFullscreen(platformWindow[activeWindowContext].window, SDL_WINDOW_FULLSCREEN_DESKTOP);
+            SDL_SetWindowFullscreen(platformWindow.window, SDL_WINDOW_FULLSCREEN_DESKTOP);
         }
         else TRACELOG(LOG_WARNING, "SDL: Failed to find selected monitor");
     }
@@ -649,7 +654,7 @@ void SetWindowState(unsigned int flags)
 // Clear window configuration state flags
 void ClearWindowState(unsigned int flags)
 {
-    FLAG_CLEAR(CORE.Window[activeWindowContext].flags, flags);
+    FLAG_CLEAR(CORE.Window.flags, flags);
 
     if (FLAG_IS_SET(flags, FLAG_VSYNC_HINT))
     {
@@ -657,36 +662,36 @@ void ClearWindowState(unsigned int flags)
     }
     if (FLAG_IS_SET(flags, FLAG_FULLSCREEN_MODE))
     {
-        SDL_SetWindowFullscreen(platformWindow[activeWindowContext].window, 0);
+        SDL_SetWindowFullscreen(platformWindow.window, 0);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_RESIZABLE))
     {
-        SDL_SetWindowResizable(platformWindow[activeWindowContext].window, SDL_FALSE);
+        SDL_SetWindowResizable(platformWindow.window, SDL_FALSE);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_UNDECORATED))
     {
-        SDL_SetWindowBordered(platformWindow[activeWindowContext].window, SDL_TRUE);
+        SDL_SetWindowBordered(platformWindow.window, SDL_TRUE);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_HIDDEN))
     {
-        SDL_ShowWindow(platformWindow[activeWindowContext].window);
+        SDL_ShowWindow(platformWindow.window);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_MINIMIZED))
     {
-        SDL_RestoreWindow(platformWindow[activeWindowContext].window);
+        SDL_RestoreWindow(platformWindow.window);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_MAXIMIZED))
     {
-        SDL_RestoreWindow(platformWindow[activeWindowContext].window);
+        SDL_RestoreWindow(platformWindow.window);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_UNFOCUSED))
     {
-        //SDL_RaiseWindow(platformWindow[activeWindowContext].window);
+        //SDL_RaiseWindow(platformWindow.window);
         TRACELOG(LOG_WARNING, "ClearWindowState() - FLAG_WINDOW_UNFOCUSED is not supported on PLATFORM_DESKTOP_SDL");
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_TOPMOST))
     {
-        SDL_SetWindowAlwaysOnTop(platformWindow[activeWindowContext].window, SDL_FALSE);
+        SDL_SetWindowAlwaysOnTop(platformWindow.window, SDL_FALSE);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_TRANSPARENT))
     {
@@ -699,12 +704,12 @@ void ClearWindowState(unsigned int flags)
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_MOUSE_PASSTHROUGH))
     {
-        //SDL_SetWindowGrab(platformWindow[activeWindowContext].window, SDL_TRUE);
+        //SDL_SetWindowGrab(platformWindow.window, SDL_TRUE);
         TRACELOG(LOG_WARNING, "ClearWindowState() - FLAG_WINDOW_MOUSE_PASSTHROUGH is not supported on PLATFORM_DESKTOP_SDL");
     }
     if (FLAG_IS_SET(flags, FLAG_BORDERLESS_WINDOWED_MODE))
     {
-        SDL_SetWindowFullscreen(platformWindow[activeWindowContext].window, 0);
+        SDL_SetWindowFullscreen(platformWindow.window, 0);
     }
     if (FLAG_IS_SET(flags, FLAG_MSAA_4X_HINT))
     {
@@ -814,7 +819,7 @@ void SetWindowIcon(Image image)
 
     if (iconSurface)
     {
-        SDL_SetWindowIcon(platformWindow[activeWindowContext].window, iconSurface);
+        SDL_SetWindowIcon(platformWindow.window, iconSurface);
         SDL_FreeSurface(iconSurface);
     }
 }
@@ -828,18 +833,18 @@ void SetWindowIcons(Image *images, int count)
 // Set title for window
 void SetWindowTitle(const char *title)
 {
-    SDL_SetWindowTitle(platformWindow[activeWindowContext].window, title);
+    SDL_SetWindowTitle(platformWindow.window, title);
 
-    CORE.Window[activeWindowContext].title = title;
+    CORE.Window.title = title;
 }
 
 // Set window position on screen (windowed mode)
 void SetWindowPosition(int x, int y)
 {
-    SDL_SetWindowPosition(platformWindow[activeWindowContext].window, x, y);
+    SDL_SetWindowPosition(platformWindow.window, x, y);
 
-    CORE.Window[activeWindowContext].position.x = x;
-    CORE.Window[activeWindowContext].position.y = y;
+    CORE.Window.position.x = x;
+    CORE.Window.position.y = y;
 }
 
 // Set monitor for the current window
@@ -854,10 +859,10 @@ void SetWindowMonitor(int monitor)
         // NOTE 1: SDL started supporting moving exclusive fullscreen windows between displays on SDL3,
         // see commit https://github.com/libsdl-org/SDL/commit/3f5ef7dd422057edbcf3e736107e34be4b75d9ba
         // NOTE 2: A workaround for SDL2 is leaving fullscreen, moving the window, then entering full screen again
-        const bool wasFullscreen = (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE))? true : false;
+        const bool wasFullscreen = (FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE))? true : false;
 
-        const int screenWidth = CORE.Window[activeWindowContext].screen.width;
-        const int screenHeight = CORE.Window[activeWindowContext].screen.height;
+        const int screenWidth = CORE.Window.screen.width;
+        const int screenHeight = CORE.Window.screen.height;
         SDL_Rect usableBounds;
 
     #if defined(USING_VERSION_SDL3) // Different style for success checking
@@ -878,17 +883,17 @@ void SetWindowMonitor(int monitor)
                 // setting the window size to the target display size, so they match
                 // NOTE 3: It wasn't done here because it can not be assumed that changing
                 // the window size automatically is acceptable behavior by the user
-                SDL_SetWindowPosition(platformWindow[activeWindowContext].window, usableBounds.x, usableBounds.y);
-                CORE.Window[activeWindowContext].position.x = usableBounds.x;
-                CORE.Window[activeWindowContext].position.y = usableBounds.y;
+                SDL_SetWindowPosition(platformWindow.window, usableBounds.x, usableBounds.y);
+                CORE.Window.position.x = usableBounds.x;
+                CORE.Window.position.y = usableBounds.y;
             }
             else
             {
                 const int x = usableBounds.x + (usableBounds.w/2) - (screenWidth/2);
                 const int y = usableBounds.y + (usableBounds.h/2) - (screenHeight/2);
-                SDL_SetWindowPosition(platformWindow[activeWindowContext].window, x, y);
-                CORE.Window[activeWindowContext].position.x = x;
-                CORE.Window[activeWindowContext].position.y = y;
+                SDL_SetWindowPosition(platformWindow.window, x, y);
+                CORE.Window.position.x = x;
+                CORE.Window.position.y = y;
             }
 
             if (wasFullscreen == 1) ToggleFullscreen(); // Re-enter fullscreen
@@ -901,28 +906,28 @@ void SetWindowMonitor(int monitor)
 // Set window minimum dimensions (FLAG_WINDOW_RESIZABLE)
 void SetWindowMinSize(int width, int height)
 {
-    SDL_SetWindowMinimumSize(platformWindow[activeWindowContext].window, width, height);
+    SDL_SetWindowMinimumSize(platformWindow.window, width, height);
 
-    CORE.Window[activeWindowContext].screenMin.width = width;
-    CORE.Window[activeWindowContext].screenMin.height = height;
+    CORE.Window.screenMin.width = width;
+    CORE.Window.screenMin.height = height;
 }
 
 // Set window maximum dimensions (FLAG_WINDOW_RESIZABLE)
 void SetWindowMaxSize(int width, int height)
 {
-    SDL_SetWindowMaximumSize(platformWindow[activeWindowContext].window, width, height);
+    SDL_SetWindowMaximumSize(platformWindow.window, width, height);
 
-    CORE.Window[activeWindowContext].screenMax.width = width;
-    CORE.Window[activeWindowContext].screenMax.height = height;
+    CORE.Window.screenMax.width = width;
+    CORE.Window.screenMax.height = height;
 }
 
 // Set window dimensions
 void SetWindowSize(int width, int height)
 {
-    SDL_SetWindowSize(platformWindow[activeWindowContext].window, width, height);
+    SDL_SetWindowSize(platformWindow.window, width, height);
 
-    CORE.Window[activeWindowContext].screen.width = width;
-    CORE.Window[activeWindowContext].screen.height = height;
+    CORE.Window.screen.width = width;
+    CORE.Window.screen.height = height;
 }
 
 // Set window opacity, value opacity is between 0.0 and 1.0
@@ -931,13 +936,13 @@ void SetWindowOpacity(float opacity)
     if (opacity >= 1.0f) opacity = 1.0f;
     else if (opacity <= 0.0f) opacity = 0.0f;
 
-    SDL_SetWindowOpacity(platformWindow[activeWindowContext].window, opacity);
+    SDL_SetWindowOpacity(platformWindow.window, opacity);
 }
 
 // Set window focused
 void SetWindowFocused(void)
 {
-    SDL_RaiseWindow(platformWindow[activeWindowContext].window);
+    SDL_RaiseWindow(platformWindow.window);
 }
 
 // Get native window handle
@@ -948,7 +953,7 @@ void *GetWindowHandle(void)
 
 #if defined(USING_SDL3_PROJECT)
     // REF: https://github.com/libsdl-org/SDL/blob/main/include/SDL3/SDL_video.h#L1590
-    SDL_PropertiesID props = SDL_GetWindowProperties(platformWindow[activeWindowContext].window);
+    SDL_PropertiesID props = SDL_GetWindowProperties(platformWindow.window);
     #if defined(_WIN32)
     handle = (void *)SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL); // Type: HWND
     #elif defined(__linux__)
@@ -956,8 +961,8 @@ void *GetWindowHandle(void)
     if (windowId != 0)
     {
         // X11 window ID
-        platformWindow[activeWindowContext].windowHandleX11 = windowId;
-        handle = &platformWindow[activeWindowContext].windowHandleX11;
+        platformWindow.windowHandleX11 = windowId;
+        handle = &platformWindow.windowHandleX11;
     }
     else
     {
@@ -971,7 +976,7 @@ void *GetWindowHandle(void)
 #elif defined(USING_SDL2_PROJECT)
     SDL_SysWMinfo wmInfo = { 0 };
     SDL_VERSION(&wmInfo.version);
-    if (SDL_GetWindowWMInfo(platformWindow[activeWindowContext].window, &wmInfo))
+    if (SDL_GetWindowWMInfo(platformWindow.window, &wmInfo))
     {
     #if defined(_WIN32)
         handle = (void *)wmInfo.info.win.window; // Type: HWND
@@ -979,8 +984,8 @@ void *GetWindowHandle(void)
         if (wmInfo.subsystem == SDL_SYSWM_X11)
         {
             // X11, get window ID (unsigned long)
-            platformWindow[activeWindowContext].windowHandleX11 = (unsigned long)wmInfo.info.x11.window;
-            handle = &platformWindow[activeWindowContext].windowHandleX11;
+            platformWindow.windowHandleX11 = (unsigned long)wmInfo.info.x11.window;
+            handle = &platformWindow.windowHandleX11;
         }
         else if (wmInfo.subsystem == SDL_SYSWM_WAYLAND)
         {
@@ -1007,7 +1012,7 @@ int GetMonitorCount(void)
 int GetCurrentMonitor(void)
 {
     // Be aware that this returns an ID in SDL3 and a Index in SDL2
-    return SDL_GetWindowDisplayIndex(platformWindow[activeWindowContext].window);
+    return SDL_GetWindowDisplayIndex(platformWindow.window);
 }
 
 // Get selected monitor position
@@ -1163,7 +1168,7 @@ Vector2 GetWindowPosition(void)
     int x = 0;
     int y = 0;
 
-    SDL_GetWindowPosition(platformWindow[activeWindowContext].window, &x, &y);
+    SDL_GetWindowPosition(platformWindow.window, &x, &y);
 
     return (Vector2){ (float)x, (float)y };
 }
@@ -1176,7 +1181,7 @@ Vector2 GetWindowScaleDPI(void)
 #if defined(USING_VERSION_SDL3)
     // NOTE: SDL_GetWindowDisplayScale added on SDL3
     // REF: https://wiki.libsdl.org/SDL3/SDL_GetWindowDisplayScale
-    scale.x = SDL_GetWindowDisplayScale(platformWindow[activeWindowContext].window);
+    scale.x = SDL_GetWindowDisplayScale(platformWindow.window);
     scale.y = scale.x;
 #else
     // NOTE: SDL_GetWindowDisplayScale not available on SDL2
@@ -1328,11 +1333,11 @@ void SwapScreenBuffer(void)
 {
 #if defined(GRAPHICS_API_OPENGL_SOFTWARE)
     // NOTE: Using a preprocessor condition here because rlCopyFramebuffer() is only declared for software rendering
-    SDL_Surface *surface = SDL_GetWindowSurface(platformWindow[activeWindowContext].window);
-    rlCopyFramebuffer(0, 0, CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, surface->pixels);
-    SDL_UpdateWindowSurface(platformWindow[activeWindowContext].window);
+    SDL_Surface *surface = SDL_GetWindowSurface(platformWindow.window);
+    rlCopyFramebuffer(0, 0, CORE.Window.render.width, CORE.Window.render.height, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, surface->pixels);
+    SDL_UpdateWindowSurface(platformWindow.window);
 #else
-    SDL_GL_SwapWindow(platformWindow[activeWindowContext].window);
+    SDL_GL_SwapWindow(platformWindow.window);
 #endif
 }
 
@@ -1414,7 +1419,7 @@ void SetGamepadVibration(int gamepad, float leftMotor, float rightMotor, float d
 // Set mouse position XY
 void SetMousePosition(int x, int y)
 {
-    SDL_WarpMouseInWindow(platformWindow[activeWindowContext].window, x, y);
+    SDL_WarpMouseInWindow(platformWindow.window, x, y);
 
     CORE.Input.Mouse.currentPosition = (Vector2){ (float)x, (float)y };
 }
@@ -1506,8 +1511,8 @@ void PollInputEvents(void)
         //for (int i = 0; i < 256; i++) CORE.Input.Keyboard.currentKeyState[i] = keys[i];
     }
 
-    CORE.Window[activeWindowContext].resizedLastFrame = false;
-    CORE.Window[activeWindowContext].shouldClose = false;
+    CORE.Window.resizedLastFrame = false;
+    CORE.Window.shouldClose = false;
 
     // multi-window: SDL events are processed for all windows at once by the primary window,
     // window events switch to the required window context to update its state
@@ -1515,13 +1520,13 @@ void PollInputEvents(void)
 
     // Check if all windows are minimized, only then input polling can be paused
     bool allWindowsMinimized = true;
-    for (int i = 0; i < MAX_WINDOWS; i++)
+    for (int id = GetNextWindowContextId(-1); id >= 0; id = GetNextWindowContextId(id))
     {
-        if ((platformWindow[i].window != NULL) &&
-            !(FLAG_IS_SET(CORE.Window[i].flags, FLAG_WINDOW_MINIMIZED) && !FLAG_IS_SET(CORE.Window[i].flags, FLAG_WINDOW_ALWAYS_RUN))) allWindowsMinimized = false;
+        CoreWindowData *window = GetWindowContextData(id);
+        if (!(FLAG_IS_SET(window->flags, FLAG_WINDOW_MINIMIZED) && !FLAG_IS_SET(window->flags, FLAG_WINDOW_ALWAYS_RUN))) allWindowsMinimized = false;
     }
 
-    if (CORE.Window[activeWindowContext].eventWaiting || allWindowsMinimized)
+    if (CORE.Window.eventWaiting || allWindowsMinimized)
     {
         SDL_WaitEvent(NULL);
         CORE.Time.previous = GetTime();
@@ -1541,33 +1546,33 @@ void PollInputEvents(void)
             case SDL_QUIT:
             {
                 // multi-window: Application quit requested, all windows should close
-                for (int i = 0; i < MAX_WINDOWS; i++) CORE.Window[i].shouldClose = CORE.Window[i].ready;
+                for (int id = GetNextWindowContextId(-1); id >= 0; id = GetNextWindowContextId(id)) GetWindowContextData(id)->shouldClose = true;
             } break;
 
             case SDL_DROPFILE:      // Dropped file
             {
                 // NOTE: SDL sends one event per file, so every event adds a new path to the list
-                int newCount = CORE.Window[activeWindowContext].dropFileCount + 1;
+                int newCount = CORE.Window.dropFileCount + 1;
 
                 // Reallocate array to fit the new file path pointer
-                char **tempPaths = (char **)RL_REALLOC(CORE.Window[activeWindowContext].dropFilepaths, newCount*sizeof(char *));
+                char **tempPaths = (char **)RL_REALLOC(CORE.Window.dropFilepaths, newCount*sizeof(char *));
 
                 if (tempPaths != NULL)
                 {
-                    CORE.Window[activeWindowContext].dropFilepaths = tempPaths;
+                    CORE.Window.dropFilepaths = tempPaths;
 
                     // Allocate memory for the file path string itself
-                    CORE.Window[activeWindowContext].dropFilepaths[CORE.Window[activeWindowContext].dropFileCount] = (char *)RL_CALLOC(MAX_FILEPATH_LENGTH, sizeof(char));
+                    CORE.Window.dropFilepaths[CORE.Window.dropFileCount] = (char *)RL_CALLOC(MAX_FILEPATH_LENGTH, sizeof(char));
 
-                    if (CORE.Window[activeWindowContext].dropFilepaths[CORE.Window[activeWindowContext].dropFileCount] != NULL)
+                    if (CORE.Window.dropFilepaths[CORE.Window.dropFileCount] != NULL)
                     {
                         // Copy the path data from SDL to our internal list
                         #if defined(USING_VERSION_SDL3)
-                        snprintf(CORE.Window[activeWindowContext].dropFilepaths[CORE.Window[activeWindowContext].dropFileCount], MAX_FILEPATH_LENGTH, "%s", event.drop.data);
+                        snprintf(CORE.Window.dropFilepaths[CORE.Window.dropFileCount], MAX_FILEPATH_LENGTH, "%s", event.drop.data);
                         #else
-                        snprintf(CORE.Window[activeWindowContext].dropFilepaths[CORE.Window[activeWindowContext].dropFileCount], MAX_FILEPATH_LENGTH, "%s", event.drop.file);
+                        snprintf(CORE.Window.dropFilepaths[CORE.Window.dropFileCount], MAX_FILEPATH_LENGTH, "%s", event.drop.file);
                         #endif
-                        CORE.Window[activeWindowContext].dropFileCount++;
+                        CORE.Window.dropFileCount++;
                     }
                 }
 
@@ -1596,34 +1601,34 @@ void PollInputEvents(void)
                         SetupViewport(width, height);
 
                         // Consider content scaling if required
-                        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI))
+                        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
                         {
-                            CORE.Window[activeWindowContext].screen.width = (int)(width/GetWindowScaleDPI().x);
-                            CORE.Window[activeWindowContext].screen.height = (int)(height/GetWindowScaleDPI().y);
+                            CORE.Window.screen.width = (int)(width/GetWindowScaleDPI().x);
+                            CORE.Window.screen.height = (int)(height/GetWindowScaleDPI().y);
                         }
                         else
                         {
-                            CORE.Window[activeWindowContext].screen.width = width;
-                            CORE.Window[activeWindowContext].screen.height = height;
+                            CORE.Window.screen.width = width;
+                            CORE.Window.screen.height = height;
                         }
-                        CORE.Window[activeWindowContext].currentFbo.width = width;
-                        CORE.Window[activeWindowContext].currentFbo.height = height;
-                        CORE.Window[activeWindowContext].resizedLastFrame = true;
+                        CORE.Window.currentFbo.width = width;
+                        CORE.Window.currentFbo.height = height;
+                        CORE.Window.resizedLastFrame = true;
 
                         #ifndef USING_VERSION_SDL3
                         // Manually detect if the window was maximized (due to SDL2 restore being unreliable on some platforms)
                         // to remove the FLAG_WINDOW_MAXIMIZED accordingly
-                        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED))
+                        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED))
                         {
                             int borderTop = 0;
                             int borderLeft = 0;
                             int borderBottom = 0;
                             int borderRight = 0;
-                            SDL_GetWindowBordersSize(platformWindow[activeWindowContext].window, &borderTop, &borderLeft, &borderBottom, &borderRight);
+                            SDL_GetWindowBordersSize(platformWindow.window, &borderTop, &borderLeft, &borderBottom, &borderRight);
                             SDL_Rect usableBounds;
-                            SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(platformWindow[activeWindowContext].window), &usableBounds);
+                            SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(platformWindow.window), &usableBounds);
 
-                            if ((width + borderLeft + borderRight != usableBounds.w) && (height + borderTop + borderBottom != usableBounds.h)) FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);
+                            if ((width + borderLeft + borderRight != usableBounds.w) && (height + borderTop + borderBottom != usableBounds.h)) FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);
                         }
                         #endif
 
@@ -1632,50 +1637,50 @@ void PollInputEvents(void)
                         #endif
                     } break;
 
-                    case SDL_WINDOWEVENT_CLOSE: CORE.Window[activeWindowContext].shouldClose = true; break; // multi-window: Window close requested
+                    case SDL_WINDOWEVENT_CLOSE: CORE.Window.shouldClose = true; break; // multi-window: Window close requested
 
                     case SDL_WINDOWEVENT_ENTER: CORE.Input.Mouse.cursorOnScreen = true; break;
                     case SDL_WINDOWEVENT_LEAVE: CORE.Input.Mouse.cursorOnScreen = false; break;
 
                     case SDL_WINDOWEVENT_MINIMIZED:
                     {
-                        if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED)) FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED);
+                        if (!FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED)) FLAG_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED);
                     } break;
                     case SDL_WINDOWEVENT_MAXIMIZED:
                     {
-                        if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED)) FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);
+                        if (!FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED)) FLAG_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);
                     } break;
                     case SDL_WINDOWEVENT_RESTORED:
                     {
-                        if (!FLAG_IS_SET(SDL_GetWindowFlags(platformWindow[activeWindowContext].window), SDL_WINDOW_MINIMIZED))
+                        if (!FLAG_IS_SET(SDL_GetWindowFlags(platformWindow.window), SDL_WINDOW_MINIMIZED))
                         {
-                            if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED)) FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED);
+                            if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED)) FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MINIMIZED);
                         }
 
                         #ifdef USING_VERSION_SDL3
-                        if (!FLAG_IS_SET(SDL_GetWindowFlags(platformWindow[activeWindowContext].window), SDL_WINDOW_MAXIMIZED))
+                        if (!FLAG_IS_SET(SDL_GetWindowFlags(platformWindow.window), SDL_WINDOW_MAXIMIZED))
                         {
-                            if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, SDL_WINDOW_MAXIMIZED)) FLAG_CLEAR(CORE.Window[activeWindowContext].flags, SDL_WINDOW_MAXIMIZED);
+                            if (FLAG_IS_SET(CORE.Window.flags, SDL_WINDOW_MAXIMIZED)) FLAG_CLEAR(CORE.Window.flags, SDL_WINDOW_MAXIMIZED);
                         }
                         #endif
                     } break;
 
                     case SDL_WINDOWEVENT_HIDDEN:
                     {
-                        if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN)) FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN);
+                        if (!FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIDDEN)) FLAG_SET(CORE.Window.flags, FLAG_WINDOW_HIDDEN);
                     } break;
                     case SDL_WINDOWEVENT_SHOWN:
                     {
-                        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN)) FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN);
+                        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIDDEN)) FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_HIDDEN);
                     } break;
 
                     case SDL_WINDOWEVENT_FOCUS_GAINED:
                     {
-                        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED)) FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED);
+                        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED)) FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
                     } break;
                     case SDL_WINDOWEVENT_FOCUS_LOST:
                     {
-                        if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED)) FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED);
+                        if (!FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED)) FLAG_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
                     } break;
 
             #ifndef USING_VERSION_SDL3
@@ -1709,7 +1714,7 @@ void PollInputEvents(void)
                     // multi-window: Exit key sets close state on all windows
                     if ((key == CORE.Input.Keyboard.exitKey) && !event.key.repeat)
                     {
-                        for (int i = 0; i < MAX_WINDOWS; i++) CORE.Window[i].shouldClose = CORE.Window[i].ready;
+                        for (int id = GetNextWindowContextId(-1); id >= 0; id = GetNextWindowContextId(id)) GetWindowContextData(id)->shouldClose = true;
                     }
                 }
 
@@ -2034,7 +2039,7 @@ void PollInputEvents(void)
             if (touchAction == 2 || realTouch) gestureEvent.position[0] = CORE.Input.Touch.position[0];
             else gestureEvent.position[0] = GetMousePosition();
 
-            // Normalize gestureEvent.position[0] for CORE.Window[activeWindowContext].screen.width and CORE.Window[activeWindowContext].screen.height
+            // Normalize gestureEvent.position[0] for CORE.Window.screen.width and CORE.Window.screen.height
             gestureEvent.position[0].x /= (float)GetScreenWidth();
             gestureEvent.position[0].y /= (float)GetScreenHeight();
 
@@ -2075,24 +2080,24 @@ int InitPlatform(void)
     FLAG_SET(flags, SDL_WINDOW_MOUSE_CAPTURE);  // Window has mouse captured
 
     // Check window creation flags
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE)) FLAG_SET(flags, SDL_WINDOW_FULLSCREEN);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE)) FLAG_SET(flags, SDL_WINDOW_FULLSCREEN);
 
-    //if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN)) FLAG_SET(flags, SDL_WINDOW_HIDDEN);
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNDECORATED)) FLAG_SET(flags, SDL_WINDOW_BORDERLESS);
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE)) FLAG_SET(flags, SDL_WINDOW_RESIZABLE);
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED)) FLAG_SET(flags, SDL_WINDOW_MINIMIZED);
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED)) FLAG_SET(flags, SDL_WINDOW_MAXIMIZED);
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED))
+    //if (!FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIDDEN)) FLAG_SET(flags, SDL_WINDOW_HIDDEN);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNDECORATED)) FLAG_SET(flags, SDL_WINDOW_BORDERLESS);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE)) FLAG_SET(flags, SDL_WINDOW_RESIZABLE);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED)) FLAG_SET(flags, SDL_WINDOW_MINIMIZED);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED)) FLAG_SET(flags, SDL_WINDOW_MAXIMIZED);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED))
     {
         FLAG_CLEAR(flags, SDL_WINDOW_INPUT_FOCUS);
         FLAG_CLEAR(flags, SDL_WINDOW_MOUSE_FOCUS);
     }
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_TOPMOST)) FLAG_SET(flags, SDL_WINDOW_ALWAYS_ON_TOP);
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MOUSE_PASSTHROUGH)) FLAG_CLEAR(flags, SDL_WINDOW_MOUSE_CAPTURE);
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI)) FLAG_SET(flags, SDL_WINDOW_ALLOW_HIGHDPI);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_TOPMOST)) FLAG_SET(flags, SDL_WINDOW_ALWAYS_ON_TOP);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MOUSE_PASSTHROUGH)) FLAG_CLEAR(flags, SDL_WINDOW_MOUSE_CAPTURE);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI)) FLAG_SET(flags, SDL_WINDOW_ALLOW_HIGHDPI);
 
-    //if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_TRANSPARENT)) FLAG_SET(flags, SDL_WINDOW_TRANSPARENT);     // Alternative: SDL_GL_ALPHA_SIZE = 8
-    //if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_DESKTOP)) FLAG_SET(flags, SDL_WINDOW_FULLSCREEN_DESKTOP);
+    //if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_TRANSPARENT)) FLAG_SET(flags, SDL_WINDOW_TRANSPARENT);     // Alternative: SDL_GL_ALPHA_SIZE = 8
+    //if (FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_DESKTOP)) FLAG_SET(flags, SDL_WINDOW_FULLSCREEN_DESKTOP);
 
     // NOTE: Some OpenGL context attributes must be set before window creation
 
@@ -2135,7 +2140,7 @@ int InitPlatform(void)
             SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
         }
 
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_MSAA_4X_HINT))
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_MSAA_4X_HINT))
         {
             SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
             SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
@@ -2144,7 +2149,7 @@ int InitPlatform(void)
 
     // Init window
 #if defined(USING_VERSION_SDL3)
-    platformWindow[activeWindowContext].window = SDL_CreateWindow(CORE.Window[activeWindowContext].title, CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, flags);
+    platformWindow.window = SDL_CreateWindow(CORE.Window.title, CORE.Window.screen.width, CORE.Window.screen.height, flags);
 
 
     // NOTE: SDL3 no longer enables text input by default,
@@ -2152,10 +2157,10 @@ int InitPlatform(void)
     // REF: https://github.com/libsdl-org/SDL/commit/72fc6f86e5d605a3787222bc7dc18c5379047f4a
     const char *enableOSK = SDL_GetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD);
     if (enableOSK == NULL) SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "0");
-    if (!SDL_StartTextInput(platformWindow[activeWindowContext].window)) TRACELOG(LOG_WARNING, "SDL: Failed to start text input: %s", SDL_GetError());
+    if (!SDL_StartTextInput(platformWindow.window)) TRACELOG(LOG_WARNING, "SDL: Failed to start text input: %s", SDL_GetError());
     if (enableOSK == NULL) SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, NULL);
 #else
-    platformWindow[activeWindowContext].window = SDL_CreateWindow(CORE.Window[activeWindowContext].title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, flags);
+    platformWindow.window = SDL_CreateWindow(CORE.Window.title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, CORE.Window.screen.width, CORE.Window.screen.height, flags);
 #endif
 
     // Init OpenGL context
@@ -2163,47 +2168,49 @@ int InitPlatform(void)
     {
         // multi-window: Additional windows share OpenGL objects (textures, buffers, shaders) with existing windows
         // NOTE: SDL shares with the current context, so an existing window context is made current first
-        int shareWindowId = -1;
-        for (int i = 0; (i < MAX_WINDOWS) && (shareWindowId < 0); i++)
+        PlatformWindowData *shareWindow = NULL;
+#if defined(PLATFORM_SUPPORTS_MULTI_WINDOW)
+        for (int id = GetNextWindowContextId(-1); (id >= 0) && (shareWindow == NULL); id = GetNextWindowContextId(id))
         {
-            if ((i != activeWindowContext) && (platformWindow[i].glContext != NULL)) shareWindowId = i;
+            if (id != activeWindowContext) shareWindow = (PlatformWindowData *)GetWindowContextPlatformData(id);
         }
+#endif
 
-        if (shareWindowId >= 0)
+        if ((shareWindow != NULL) && (shareWindow->glContext != NULL))
         {
-            SDL_GL_MakeCurrent(platformWindow[shareWindowId].window, platformWindow[shareWindowId].glContext);
+            SDL_GL_MakeCurrent(shareWindow->window, shareWindow->glContext);
             SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
         }
         else SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
 
-        platformWindow[activeWindowContext].glContext = SDL_GL_CreateContext(platformWindow[activeWindowContext].window);
+        platformWindow.glContext = SDL_GL_CreateContext(platformWindow.window);
     }
 
-    if ((platformWindow[activeWindowContext].window != NULL) && ((rlGetVersion() == RL_OPENGL_SOFTWARE) || (platformWindow[activeWindowContext].glContext != NULL)))
+    if ((platformWindow.window != NULL) && ((rlGetVersion() == RL_OPENGL_SOFTWARE) || (platformWindow.glContext != NULL)))
     {
-        CORE.Window[activeWindowContext].ready = true;
+        CORE.Window.ready = true;
 
         SDL_DisplayMode displayMode = { 0 };
         SDL_GetCurrentDisplayMode(GetCurrentMonitor(), &displayMode);
 
-        CORE.Window[activeWindowContext].display.width = displayMode.w;
-        CORE.Window[activeWindowContext].display.height = displayMode.h;
+        CORE.Window.display.width = displayMode.w;
+        CORE.Window.display.height = displayMode.h;
 
-        CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width;
-        CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height;
-        CORE.Window[activeWindowContext].currentFbo.width = CORE.Window[activeWindowContext].render.width;
-        CORE.Window[activeWindowContext].currentFbo.height = CORE.Window[activeWindowContext].render.height;
+        CORE.Window.render.width = CORE.Window.screen.width;
+        CORE.Window.render.height = CORE.Window.screen.height;
+        CORE.Window.currentFbo.width = CORE.Window.render.width;
+        CORE.Window.currentFbo.height = CORE.Window.render.height;
 
         TRACELOG(LOG_INFO, "DISPLAY: Device initialized successfully %s",
-            FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI)? "(HighDPI)" : "");
-        TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window[activeWindowContext].display.width, CORE.Window[activeWindowContext].display.height);
-        TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height);
-        TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
-        TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window[activeWindowContext].renderOffset.x, CORE.Window[activeWindowContext].renderOffset.y);
+            FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI)? "(HighDPI)" : "");
+        TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window.display.width, CORE.Window.display.height);
+        TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window.screen.width, CORE.Window.screen.height);
+        TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window.render.width, CORE.Window.render.height);
+        TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window.renderOffset.x, CORE.Window.renderOffset.y);
 
-        if (platformWindow[activeWindowContext].glContext != NULL)
+        if (platformWindow.glContext != NULL)
         {
-            SDL_GL_SetSwapInterval((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_VSYNC_HINT))? 1: 0);
+            SDL_GL_SetSwapInterval((FLAG_IS_SET(CORE.Window.flags, FLAG_VSYNC_HINT))? 1: 0);
 
             // Load OpenGL extensions
             // NOTE: GL procedures address loader is required to load extensions
@@ -2212,9 +2219,9 @@ int InitPlatform(void)
     }
     else
     {
-        if (platformWindow[activeWindowContext].glContext != NULL) SDL_GL_DeleteContext(platformWindow[activeWindowContext].glContext);
-        if (platformWindow[activeWindowContext].window != NULL) SDL_DestroyWindow(platformWindow[activeWindowContext].window);
-        platformWindow[activeWindowContext] = (PlatformWindowData){ 0 };
+        if (platformWindow.glContext != NULL) SDL_GL_DeleteContext(platformWindow.glContext);
+        if (platformWindow.window != NULL) SDL_DestroyWindow(platformWindow.window);
+        platformWindow = (PlatformWindowData){ 0 };
         if (firstWindow) SDL_Quit();
 
         TRACELOG(LOG_FATAL, "PLATFORM: Failed to initialize graphics device");
@@ -2313,11 +2320,11 @@ int InitPlatform(void)
 // NOTE: Closes the active window, SDL is deinitialized with the last window
 void ClosePlatform(void)
 {
-    if (platformWindow[activeWindowContext].window == NULL) return;
+    if (platformWindow.window == NULL) return;
 
-    if (platformWindow[activeWindowContext].glContext != NULL) SDL_GL_DeleteContext(platformWindow[activeWindowContext].glContext); // Deinitialize OpenGL context
-    SDL_DestroyWindow(platformWindow[activeWindowContext].window);
-    platformWindow[activeWindowContext] = (PlatformWindowData){ 0 };
+    if (platformWindow.glContext != NULL) SDL_GL_DeleteContext(platformWindow.glContext); // Deinitialize OpenGL context
+    SDL_DestroyWindow(platformWindow.window);
+    platformWindow = (PlatformWindowData){ 0 };
     platformWindowCount--;
 
     if (platformWindowCount > 0) return;
@@ -2338,9 +2345,9 @@ static bool SupportMultiWindow(void)
 // multi-window: Make the active window graphics context current
 static void ActivatePlatformContext(void)
 {
-    if ((platformWindow[activeWindowContext].window != NULL) && (platformWindow[activeWindowContext].glContext != NULL))
+    if ((platformWindow.window != NULL) && (platformWindow.glContext != NULL))
     {
-        SDL_GL_MakeCurrent(platformWindow[activeWindowContext].window, platformWindow[activeWindowContext].glContext);
+        SDL_GL_MakeCurrent(platformWindow.window, platformWindow.glContext);
     }
 }
 #endif
@@ -2348,6 +2355,10 @@ static void ActivatePlatformContext(void)
 // multi-window: Get window context id for a window event, -1 if not a window event or window not found
 static int GetEventWindowId(const SDL_Event *event)
 {
+#if !defined(PLATFORM_SUPPORTS_MULTI_WINDOW)
+    (void)event;
+    return -1;      // Single window, events never need to switch window context
+#else
     Uint32 windowID = 0;
 
 #if defined(USING_VERSION_SDL3)
@@ -2358,12 +2369,14 @@ static int GetEventWindowId(const SDL_Event *event)
     else if (event->type == SDL_DROPFILE) windowID = event->drop.windowID;
     else return -1;
 
-    for (int i = 0; i < MAX_WINDOWS; i++)
+    for (int id = GetNextWindowContextId(-1); id >= 0; id = GetNextWindowContextId(id))
     {
-        if ((platformWindow[i].window != NULL) && (SDL_GetWindowID(platformWindow[i].window) == windowID)) return i;
+        PlatformWindowData *data = (PlatformWindowData *)GetWindowContextPlatformData(id);
+        if ((data != NULL) && (data->window != NULL) && (SDL_GetWindowID(data->window) == windowID)) return id;
     }
 
     return -1;
+#endif
 }
 
 // Scancode to keycode mapping
@@ -2428,8 +2441,8 @@ static void UpdateTouchPointsSDL(SDL_TouchFingerEvent event)
     {
         SDL_Finger *finger = fingers[i];
         CORE.Input.Touch.pointId[i] = finger->id;
-        CORE.Input.Touch.position[i].x = finger->x*CORE.Window[activeWindowContext].screen.width;
-        CORE.Input.Touch.position[i].y = finger->y*CORE.Window[activeWindowContext].screen.height;
+        CORE.Input.Touch.position[i].x = finger->x*CORE.Window.screen.width;
+        CORE.Input.Touch.position[i].y = finger->y*CORE.Window.screen.height;
         CORE.Input.Touch.currentTouchState[i] = 1;
     }
 
@@ -2443,8 +2456,8 @@ static void UpdateTouchPointsSDL(SDL_TouchFingerEvent event)
     {
         SDL_Finger *finger = SDL_GetTouchFinger(event.touchId, i);
         CORE.Input.Touch.pointId[i] = (int)finger->id;
-        CORE.Input.Touch.position[i].x = finger->x*CORE.Window[activeWindowContext].screen.width;
-        CORE.Input.Touch.position[i].y = finger->y*CORE.Window[activeWindowContext].screen.height;
+        CORE.Input.Touch.position[i].x = finger->x*CORE.Window.screen.width;
+        CORE.Input.Touch.position[i].y = finger->y*CORE.Window.screen.height;
         CORE.Input.Touch.currentTouchState[i] = 1;
     }
 #endif

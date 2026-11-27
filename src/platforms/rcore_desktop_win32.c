@@ -1005,7 +1005,7 @@ static bool IsWglExtensionAvailable(HDC hdc, const char *extension);
 // Check if application should close
 bool WindowShouldClose(void)
 {
-    return CORE.Window[activeWindowContext].shouldClose;
+    return CORE.Window.shouldClose;
 }
 
 // Toggle fullscreen mode
@@ -1017,7 +1017,7 @@ void ToggleFullscreen(void)
 // Toggle borderless windowed mode
 void ToggleBorderlessWindowed(void)
 {
-    if (CORE.Window[activeWindowContext].flags & FLAG_BORDERLESS_WINDOWED_MODE) ClearWindowState(FLAG_BORDERLESS_WINDOWED_MODE);
+    if (CORE.Window.flags & FLAG_BORDERLESS_WINDOWED_MODE) ClearWindowState(FLAG_BORDERLESS_WINDOWED_MODE);
     else SetWindowState(FLAG_BORDERLESS_WINDOWED_MODE);
 }
 
@@ -1036,8 +1036,8 @@ void MinimizeWindow(void)
 // Restore window from being minimized/maximized
 void RestoreWindow(void)
 {
-    if ((CORE.Window[activeWindowContext].flags & FLAG_WINDOW_MAXIMIZED) &&
-        (CORE.Window[activeWindowContext].flags & FLAG_WINDOW_MINIMIZED)) ClearWindowState(FLAG_WINDOW_MINIMIZED);
+    if ((CORE.Window.flags & FLAG_WINDOW_MAXIMIZED) &&
+        (CORE.Window.flags & FLAG_WINDOW_MINIMIZED)) ClearWindowState(FLAG_WINDOW_MINIMIZED);
     else ClearWindowState(FLAG_WINDOW_MINIMIZED | FLAG_WINDOW_MAXIMIZED);
 }
 
@@ -1047,7 +1047,7 @@ void SetWindowState(unsigned int flags)
     if (flags & FLAG_MSAA_4X_HINT) TRACELOG(LOG_WARNING, "WINDOW: MSAA can only be configured before window initialization");
     if (flags & FLAG_WINDOW_HIGHDPI) TRACELOG(LOG_WARNING, "WINDOW: High DPI can only be configured before window initialization");
 
-    platform.desiredFlags = SanitizeFlags(CORE.Window[activeWindowContext].flags | flags);
+    platform.desiredFlags = SanitizeFlags(CORE.Window.flags | flags);
     UpdateFlags(platform.hwnd, platform.desiredFlags, platform.appScreenWidth, platform.appScreenHeight);
 }
 
@@ -1057,7 +1057,7 @@ void ClearWindowState(unsigned int flags)
     if (flags & FLAG_MSAA_4X_HINT) TRACELOG(LOG_WARNING, "WINDOW: MSAA can only be configured before window initialization");
     if (flags & FLAG_WINDOW_HIGHDPI) TRACELOG(LOG_WARNING, "WINDOW: High DPI can only be configured before window initialization");
 
-    platform.desiredFlags = SanitizeFlags(CORE.Window[activeWindowContext].flags & ~flags);
+    platform.desiredFlags = SanitizeFlags(CORE.Window.flags & ~flags);
     UpdateFlags(platform.hwnd, platform.desiredFlags, platform.appScreenWidth, platform.appScreenHeight);
 }
 
@@ -1144,10 +1144,10 @@ void SetWindowIcons(Image *images, int count)
 
 void SetWindowTitle(const char *title)
 {
-    CORE.Window[activeWindowContext].title = title;
+    CORE.Window.title = title;
 
     WCHAR *titleWide = NULL;
-    A_TO_W_ALLOCA(titleWide, CORE.Window[activeWindowContext].title);
+    A_TO_W_ALLOCA(titleWide, CORE.Window.title);
 
     int result = SetWindowTextW(platform.hwnd, titleWide);
     if (result == 0) TRACELOG(LOG_WARNING, "WIN32: Failed to set window title [ERROR: %lu]", GetLastError());
@@ -1159,7 +1159,7 @@ void SetWindowPosition(int x, int y)
     if (platform.hwnd != NULL)
     {
         RECT rect = { x, y, x, y };
-        AdjustWindowRectExForDpiCompat(&rect, MakeWindowStyle(CORE.Window[activeWindowContext].flags), FALSE, WINDOW_STYLE_EX, GetDpiForWindowCompat(platform.hwnd));
+        AdjustWindowRectExForDpiCompat(&rect, MakeWindowStyle(CORE.Window.flags), FALSE, WINDOW_STYLE_EX, GetDpiForWindowCompat(platform.hwnd));
         SetWindowPos(platform.hwnd, NULL, rect.left, rect.top, 0, 0, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE);
     }
 }
@@ -1212,14 +1212,14 @@ void SetWindowMonitor(int monitor)
 // Set window minimum dimensions (FLAG_WINDOW_RESIZABLE)
 void SetWindowMinSize(int width, int height)
 {
-    if ((width > CORE.Window[activeWindowContext].screenMax.width) || (height > CORE.Window[activeWindowContext].screenMax.height))
+    if ((width > CORE.Window.screenMax.width) || (height > CORE.Window.screenMax.height))
     {
         TRACELOG(LOG_WARNING, "WIN32: WINDOW: Cannot set minimum screen size higher than the maximum");
         return;
     }
 
-    CORE.Window[activeWindowContext].screenMin.width = width;
-    CORE.Window[activeWindowContext].screenMin.height = height;
+    CORE.Window.screenMin.width = width;
+    CORE.Window.screenMin.height = height;
 
     SetWindowSize(platform.appScreenWidth, platform.appScreenHeight);
 }
@@ -1227,14 +1227,14 @@ void SetWindowMinSize(int width, int height)
 // Set window maximum dimensions (FLAG_WINDOW_RESIZABLE)
 void SetWindowMaxSize(int width, int height)
 {
-    if ((width < CORE.Window[activeWindowContext].screenMin.width) || (height < CORE.Window[activeWindowContext].screenMin.height))
+    if ((width < CORE.Window.screenMin.width) || (height < CORE.Window.screenMin.height))
     {
         TRACELOG(LOG_WARNING, "WIN32: WINDOW: Cannot set maximum screen size lower than the minimum");
         return;
     }
 
-    CORE.Window[activeWindowContext].screenMax.width = width;
-    CORE.Window[activeWindowContext].screenMax.height = height;
+    CORE.Window.screenMax.width = width;
+    CORE.Window.screenMax.height = height;
 
     SetWindowSize(platform.appScreenWidth, platform.appScreenHeight);
 }
@@ -1242,8 +1242,8 @@ void SetWindowMaxSize(int width, int height)
 // Set window dimensions
 void SetWindowSize(int width, int height)
 {
-    int screenWidth = fmaxf(CORE.Window[activeWindowContext].screenMin.width, fminf(CORE.Window[activeWindowContext].screenMax.width, width));
-    int screenHeight = fmaxf(CORE.Window[activeWindowContext].screenMin.height, fminf(CORE.Window[activeWindowContext].screenMax.height, height));
+    int screenWidth = fmaxf(CORE.Window.screenMin.width, fminf(CORE.Window.screenMax.width, width));
+    int screenHeight = fmaxf(CORE.Window.screenMin.height, fminf(CORE.Window.screenMax.height, height));
 
     UpdateWindowSize(1, platform.hwnd, screenWidth, screenHeight, platform.desiredFlags);
 }
@@ -1453,7 +1453,7 @@ const char *GetMonitorName(int monitor)
 // Get window position XY on monitor
 Vector2 GetWindowPosition(void)
 {
-    return (Vector2){ (float)CORE.Window[activeWindowContext].position.x, (float)CORE.Window[activeWindowContext].position.y };
+    return (Vector2){ (float)CORE.Window.position.x, (float)CORE.Window.position.y };
 }
 
 // Get window scale DPI factor for current monitor
@@ -1718,7 +1718,7 @@ void SwapScreenBuffer(void)
 
 #if defined(GRAPHICS_API_OPENGL_SOFTWARE)
     // Update framebuffer
-    rlCopyFramebuffer(0, 0, CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, platform.pixels);
+    rlCopyFramebuffer(0, 0, CORE.Window.render.width, CORE.Window.render.height, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, platform.pixels);
 
     // Force redraw
     InvalidateRect(platform.hwnd, NULL, FALSE);
@@ -1866,8 +1866,8 @@ void PollInputEvents(void)
     // Register previous mouse position
     CORE.Input.Mouse.previousPosition = CORE.Input.Mouse.currentPosition;
 
-    CORE.Window[activeWindowContext].resizedLastFrame = false;
-    CORE.Window[activeWindowContext].shouldClose = false;
+    CORE.Window.resizedLastFrame = false;
+    CORE.Window.shouldClose = false;
 
     // Process windows messages
     MSG msg = { 0 };
@@ -1877,17 +1877,17 @@ void PollInputEvents(void)
         DispatchMessageW(&msg);
     }
 
-    if ((platform.previousRenderWidth != CORE.Window[activeWindowContext].render.width) || (platform.previousRenderHeight != CORE.Window[activeWindowContext].render.height))
+    if ((platform.previousRenderWidth != CORE.Window.render.width) || (platform.previousRenderHeight != CORE.Window.render.height))
     {
-        SetupViewport(CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
+        SetupViewport(CORE.Window.render.width, CORE.Window.render.height);
 #if defined(GRAPHICS_API_OPENGL_SOFTWARE)
         if (rlGetVersion() == RL_OPENGL_SOFTWARE)
         {
             BITMAPINFO bmi = { 0 };
             ZeroMemory(&bmi, sizeof(bmi));
             bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-            bmi.bmiHeader.biWidth = (LONG)CORE.Window[activeWindowContext].render.width;
-            bmi.bmiHeader.biHeight = -(LONG)(CORE.Window[activeWindowContext].render.height); // Top-down bitmap
+            bmi.bmiHeader.biWidth = (LONG)CORE.Window.render.width;
+            bmi.bmiHeader.biHeight = -(LONG)(CORE.Window.render.height); // Top-down bitmap
             bmi.bmiHeader.biPlanes = 1;
             bmi.bmiHeader.biBitCount  = 32;         // 32-bit BGRA
             bmi.bmiHeader.biCompression = BI_RGB;
@@ -1899,11 +1899,11 @@ void PollInputEvents(void)
             HGDIOBJ oldBitmap = SelectObject(platform.hdcmem, platform.hbitmap);
             DeleteObject(oldBitmap);
 
-            swResize(CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
+            swResize(CORE.Window.render.width, CORE.Window.render.height);
         }
 #endif
-        platform.previousRenderWidth = CORE.Window[activeWindowContext].render.width;
-        platform.previousRenderHeight = CORE.Window[activeWindowContext].render.height;
+        platform.previousRenderWidth = CORE.Window.render.width;
+        platform.previousRenderHeight = CORE.Window.render.height;
     }
 
     // Windows will miss key up events for specific keys; check them manually
@@ -1915,7 +1915,7 @@ void PollInputEvents(void)
     // Windows won't send a WM_KEYDOWN event for print screen; check it manually
     bool isPrintScreenDown = ((GetAsyncKeyState(VK_SNAPSHOT) & 0x8000) != 0) && (GetForegroundWindow() == platform.hwnd);
     CORE.Input.Keyboard.currentKeyState[KEY_PRINT_SCREEN] = isPrintScreenDown;
-    if (IsKeyPressed(KEY_PRINT_SCREEN) && (CORE.Input.Keyboard.exitKey == KEY_PRINT_SCREEN)) CORE.Window[activeWindowContext].shouldClose = true;
+    if (IsKeyPressed(KEY_PRINT_SCREEN) && (CORE.Input.Keyboard.exitKey == KEY_PRINT_SCREEN)) CORE.Window.shouldClose = true;
 }
 
 //----------------------------------------------------------------------------------
@@ -1979,7 +1979,7 @@ HGLRC InitOpenGL(HWND hwnd, HDC hdc)
     BOOL setPixelFormatSucceeded = FALSE;
     if (wglChoosePixelFormatARB)
     {
-        bool useMSAA = FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_MSAA_4X_HINT);
+        bool useMSAA = FLAG_IS_SET(CORE.Window.flags, FLAG_MSAA_4X_HINT);
 
         int pixelFormatAttribs[] = {
             WGL_ACCELERATION_ARB, WGL_FULL_ACCELERATION_ARB,
@@ -2109,14 +2109,14 @@ int InitPlatform(void)
 {
     int result = 0;
 
-    platform.appScreenWidth = CORE.Window[activeWindowContext].screen.width;
-    platform.appScreenHeight = CORE.Window[activeWindowContext].screen.height;
-    platform.desiredFlags = SanitizeFlags(CORE.Window[activeWindowContext].flags);
+    platform.appScreenWidth = CORE.Window.screen.width;
+    platform.appScreenHeight = CORE.Window.screen.height;
+    platform.desiredFlags = SanitizeFlags(CORE.Window.flags);
 
-    // NOTE: From this point CORE.Window[activeWindowContext].flags should always reflect the actual state of the window
-    CORE.Window[activeWindowContext].flags = FLAG_WINDOW_HIDDEN | (platform.desiredFlags & FLAG_MASK_NO_UPDATE);
-    CORE.Window[activeWindowContext].screenMax.width = 9999;
-    CORE.Window[activeWindowContext].screenMax.height = 9999;
+    // NOTE: From this point CORE.Window.flags should always reflect the actual state of the window
+    CORE.Window.flags = FLAG_WINDOW_HIDDEN | (platform.desiredFlags & FLAG_MASK_NO_UPDATE);
+    CORE.Window.screenMax.width = 9999;
+    CORE.Window.screenMax.height = 9999;
 
     LoadWin32FunctionPointers();
 
@@ -2147,14 +2147,14 @@ int InitPlatform(void)
     // Create window
     // NOTE: Title string needs to be converted to WCHAR
     WCHAR *titleWide = NULL;
-    A_TO_W_ALLOCA(titleWide, CORE.Window[activeWindowContext].title);
+    A_TO_W_ALLOCA(titleWide, CORE.Window.title);
 
     // Create window and get handle
     platform.hwnd = CreateWindowExW(
         WINDOW_STYLE_EX,
         CLASS_NAME,
         titleWide,
-        MakeWindowStyle(CORE.Window[activeWindowContext].flags | FLAG_WINDOW_HIDDEN),
+        MakeWindowStyle(CORE.Window.flags | FLAG_WINDOW_HIDDEN),
         CW_USEDEFAULT, CW_USEDEFAULT,
         CW_USEDEFAULT, CW_USEDEFAULT, // Window size/position will be overridden after creation
         NULL, NULL,
@@ -2180,7 +2180,7 @@ int InitPlatform(void)
         platform.glContext = InitOpenGL(platform.hwnd, platform.hdc);
     }
 
-    CORE.Window[activeWindowContext].ready = true;
+    CORE.Window.ready = true;
 
     RECT rect = { 0, 0, platform.appScreenWidth, platform.appScreenHeight };
     if (highDPIWindowFlag)
@@ -2205,8 +2205,8 @@ int InitPlatform(void)
     if (platform.monitorCount > 0)
     {
         // This is only used for logging on desktop backends
-        CORE.Window[activeWindowContext].display.width = platform.monitors[platform.currentMonitor].width;
-        CORE.Window[activeWindowContext].display.height = platform.monitors[platform.currentMonitor].height;
+        CORE.Window.display.width = platform.monitors[platform.currentMonitor].width;
+        CORE.Window.display.height = platform.monitors[platform.currentMonitor].height;
 
         HMONITOR currentMonitor = platform.monitors[platform.currentMonitor].handle;
         MONITORINFO monitorInfo = { 0 };
@@ -2234,7 +2234,7 @@ int InitPlatform(void)
     {
         // Show window and taskbar icon, activate unless FLAG_WINDOW_UNFOCUSED is set
         bool isUnfocused = ((platform.desiredFlags & FLAG_WINDOW_UNFOCUSED) != 0);
-        if (isUnfocused) CORE.Window[activeWindowContext].flags |= FLAG_WINDOW_UNFOCUSED;
+        if (isUnfocused) CORE.Window.flags |= FLAG_WINDOW_UNFOCUSED;
         int nCmdShow = (isUnfocused)? SW_SHOWNA : SW_SHOWDEFAULT;
         ShowWindow(platform.hwnd, nCmdShow);
     }
@@ -2242,13 +2242,13 @@ int InitPlatform(void)
     // Update flags (in case of deferred state change required)
     UpdateFlags(platform.hwnd, platform.desiredFlags, platform.appScreenWidth, platform.appScreenHeight);
 
-    CORE.Window[activeWindowContext].resizedLastFrame = false;
+    CORE.Window.resizedLastFrame = false;
     TRACELOG(LOG_INFO, "DISPLAY: Device initialized successfully %s",
-        FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI)? "(HighDPI)" : "");
-    TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window[activeWindowContext].display.width, CORE.Window[activeWindowContext].display.height);
-    TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height);
-    TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
-    TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window[activeWindowContext].renderOffset.x, CORE.Window[activeWindowContext].renderOffset.y);
+        FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI)? "(HighDPI)" : "");
+    TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window.display.width, CORE.Window.display.height);
+    TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window.screen.width, CORE.Window.screen.height);
+    TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window.render.width, CORE.Window.render.height);
+    TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window.renderOffset.x, CORE.Window.renderOffset.y);
 
     if (rlGetVersion() == RL_OPENGL_SOFTWARE) // Using software renderer
     {
@@ -2262,8 +2262,8 @@ int InitPlatform(void)
         BITMAPINFO bmi = { 0 };
         ZeroMemory(&bmi, sizeof(bmi));
         bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bmi.bmiHeader.biWidth = (LONG)CORE.Window[activeWindowContext].render.width;
-        bmi.bmiHeader.biHeight = -(LONG)(CORE.Window[activeWindowContext].render.height); // Top-down bitmap
+        bmi.bmiHeader.biWidth = (LONG)CORE.Window.render.width;
+        bmi.bmiHeader.biHeight = -(LONG)(CORE.Window.render.height); // Top-down bitmap
         bmi.bmiHeader.biPlanes = 1;
         bmi.bmiHeader.biBitCount  = 32;         // 32-bit BGRA
         bmi.bmiHeader.biCompression = BI_RGB;
@@ -2361,7 +2361,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
     if (platform.hwnd == hwnd)
     {
         if (msg == WM_WINDOWPOSCHANGING) mask &= ~(WS_MINIMIZE | WS_MAXIMIZE);
-        CheckFlags("WndProc", hwnd, CORE.Window[activeWindowContext].flags, MakeWindowStyle(CORE.Window[activeWindowContext].flags), mask);
+        CheckFlags("WndProc", hwnd, CORE.Window.flags, MakeWindowStyle(CORE.Window.flags), mask);
     }
 
     FlagsOp flagsOp = { 0 };
@@ -2414,19 +2414,19 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
             PostQuitMessage(0);
 
         } break;
-        case WM_CLOSE: CORE.Window[activeWindowContext].shouldClose = true; break; // Window close button [x], ALT+F4
+        case WM_CLOSE: CORE.Window.shouldClose = true; break; // Window close button [x], ALT+F4
         //case WM_QUIT: // Application closing, not related to window
         case WM_KILLFOCUS:
         {
-            CORE.Window[activeWindowContext].flags |= FLAG_WINDOW_UNFOCUSED;
+            CORE.Window.flags |= FLAG_WINDOW_UNFOCUSED;
             memset(CORE.Input.Keyboard.currentKeyState, 0, sizeof(CORE.Input.Keyboard.currentKeyState));
             memset(CORE.Input.Mouse.currentButtonState, 0, sizeof(CORE.Input.Mouse.currentButtonState));
             memset(CORE.Input.Touch.currentTouchState, 0, sizeof(CORE.Input.Touch.currentTouchState));
         } break;
-        case WM_SETFOCUS: CORE.Window[activeWindowContext].flags &= ~FLAG_WINDOW_UNFOCUSED; break;
+        case WM_SETFOCUS: CORE.Window.flags &= ~FLAG_WINDOW_UNFOCUSED; break;
         case WM_SIZING: // Sent to a window that the user is resizing
         {
-            if (CORE.Window[activeWindowContext].flags & FLAG_WINDOW_RESIZABLE)
+            if (CORE.Window.flags & FLAG_WINDOW_RESIZABLE)
             {
                 //HandleWindowResize(hwnd, &platform.appScreenWidth, &platform.appScreenHeight);
             }
@@ -2446,10 +2446,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
         {
             UINT dpi = GetDpiForWindowCompat(hwnd);
             DWORD style = MakeWindowStyle(platform.desiredFlags);
-            float clientScale = (CORE.Window[activeWindowContext].flags & FLAG_WINDOW_HIGHDPI)? ((float)dpi)/96.0f : 1.0f;
-            SIZE maxClientSize = { (LONG)roundf(CORE.Window[activeWindowContext].screenMax.width*clientScale), (LONG)roundf(CORE.Window[activeWindowContext].screenMax.height*clientScale) };
+            float clientScale = (CORE.Window.flags & FLAG_WINDOW_HIGHDPI)? ((float)dpi)/96.0f : 1.0f;
+            SIZE maxClientSize = { (LONG)roundf(CORE.Window.screenMax.width*clientScale), (LONG)roundf(CORE.Window.screenMax.height*clientScale) };
             SIZE maxWindowSize = CalcWindowSize(dpi, maxClientSize, style);
-            SIZE minClientSize = { (LONG)roundf(CORE.Window[activeWindowContext].screenMin.width*clientScale), (LONG)roundf(CORE.Window[activeWindowContext].screenMin.height*clientScale) };
+            SIZE minClientSize = { (LONG)roundf(CORE.Window.screenMin.width*clientScale), (LONG)roundf(CORE.Window.screenMin.height*clientScale) };
             SIZE minWindowSize = CalcWindowSize(dpi, minClientSize, style);
 
             LPMINMAXINFO lpmmi = (LPMINMAXINFO) lparam;
@@ -2465,7 +2465,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
             if (wparam == GWL_STYLE)
             {
                 STYLESTRUCT *ss = (STYLESTRUCT *)lparam;
-                GetStyleChangeFlagOps(CORE.Window[activeWindowContext].flags, ss, deferredFlags);
+                GetStyleChangeFlagOps(CORE.Window.flags, ss, deferredFlags);
 
                 UINT dpi = GetDpiForWindowCompat(hwnd);
                 // Get client size (framebuffer inside the window)
@@ -2479,7 +2479,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
                 {
                     TRACELOG(LOG_INFO, "WIN32: WINDOW: Resize from style change [%dx%d] to [%dx%d]", oldSize.cx, oldSize.cy, newSize.cx, newSize.cy);
 
-                    if (CORE.Window[activeWindowContext].flags & FLAG_WINDOW_MAXIMIZED)
+                    if (CORE.Window.flags & FLAG_WINDOW_MAXIMIZED)
                     {
                         // looks like windows will automatically "unminimize" a window
                         // if a style changes modifies it's size
@@ -2544,8 +2544,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
         } break;
         case WM_MOVE:
         {
-            CORE.Window[activeWindowContext].position.x = (int)(short)LOWORD(lparam);
-            CORE.Window[activeWindowContext].position.y = (int)(short)HIWORD(lparam);
+            CORE.Window.position.x = (int)(short)LOWORD(lparam);
+            CORE.Window.position.y = (int)(short)HIWORD(lparam);
             platform.currentMonitor = GetMonitorIndexFromHWND(hwnd);
             result = DefWindowProcW(hwnd, msg, wparam, lparam);
         } break;
@@ -2563,19 +2563,19 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
 
             // For the following flag changes, a window resize event should be posted,
             // Keep the pending size when minimized, maximized, or borderless
-            if (CORE.Window[activeWindowContext].flags & FLAG_WINDOW_MINIMIZED) return TRUE;
-            if (CORE.Window[activeWindowContext].flags & FLAG_WINDOW_MAXIMIZED) return TRUE;
-            if (CORE.Window[activeWindowContext].flags & FLAG_BORDERLESS_WINDOWED_MODE) return TRUE;
+            if (CORE.Window.flags & FLAG_WINDOW_MINIMIZED) return TRUE;
+            if (CORE.Window.flags & FLAG_WINDOW_MAXIMIZED) return TRUE;
+            if (CORE.Window.flags & FLAG_BORDERLESS_WINDOWED_MODE) return TRUE;
 
             float dpiScale = ((float)newDpi)/96.0f;
-            bool dpiScaling = CORE.Window[activeWindowContext].flags & FLAG_WINDOW_HIGHDPI;
+            bool dpiScaling = CORE.Window.flags & FLAG_WINDOW_HIGHDPI;
             // Calculate client area in pixels from points
             SIZE desired = {
                 .cx = dpiScaling? (int)roundf((float)platform.appScreenWidth*dpiScale) : platform.appScreenWidth,
                 .cy = dpiScaling? (int)roundf((float)platform.appScreenHeight*dpiScale) : platform.appScreenHeight
             };
             // Calculate and set window size, including title and window border
-            *inoutSize = CalcWindowSize(newDpi, desired, MakeWindowStyle(CORE.Window[activeWindowContext].flags));
+            *inoutSize = CalcWindowSize(newDpi, desired, MakeWindowStyle(CORE.Window.flags));
 
             result = TRUE;
         } break;
@@ -2599,7 +2599,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
 
                 if (succeeded == FALSE) TRACELOG(LOG_ERROR, "Failed to set window position [ERROR: %lu]", GetLastError());
             }
-            else if ((CORE.Window[activeWindowContext].flags & FLAG_WINDOW_HIGHDPI) && !(CORE.Window[activeWindowContext].flags & (FLAG_WINDOW_MINIMIZED | FLAG_WINDOW_MAXIMIZED | FLAG_BORDERLESS_WINDOWED_MODE)))
+            else if ((CORE.Window.flags & FLAG_WINDOW_HIGHDPI) && !(CORE.Window.flags & (FLAG_WINDOW_MINIMIZED | FLAG_WINDOW_MAXIMIZED | FLAG_BORDERLESS_WINDOWED_MODE)))
             {
                 // This code only runs when per-monitor dpi awareness v1 is enabled. v1 doesn't send WM_GETDPISCALEDSIZE and the suggested RECT is subtly wrong (doesn't properly account for the title bar size)
                 // The solution is to manually build a properly sized RECT (and ignore the advice of not using the suggested RECT). This makes a per-monitor v1 process match the behavior of per-monitor v2
@@ -2637,8 +2637,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
             POINT position = { 0, 0 };
             if (ClientToScreen(hwnd, &position))
             {
-                CORE.Window[activeWindowContext].position.x = (int)position.x;
-                CORE.Window[activeWindowContext].position.y = (int)position.y;
+                CORE.Window.position.x = (int)position.x;
+                CORE.Window.position.y = (int)position.y;
             }
 
             result = DefWindowProcW(hwnd, msg, wparam, lparam);
@@ -2662,7 +2662,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
                 HDC hdc = BeginPaint(hwnd, &ps);
 
                 // Blit from memory DC to window DC
-                BitBlt(hdc, 0, 0, CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height, platform.hdcmem, 0, 0, SRCCOPY);
+                BitBlt(hdc, 0, 0, CORE.Window.render.width, CORE.Window.render.height, platform.hdcmem, 0, 0, SRCCOPY);
 
                 EndPaint(hwnd, &ps);
             }
@@ -2739,15 +2739,15 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
     //------------------------------------------------------------------------------------
 
     // Sanity check for flags
-    if (platform.hwnd == hwnd) CheckFlags("After WndProc", hwnd, CORE.Window[activeWindowContext].flags, MakeWindowStyle(CORE.Window[activeWindowContext].flags), mask);
+    if (platform.hwnd == hwnd) CheckFlags("After WndProc", hwnd, CORE.Window.flags, MakeWindowStyle(CORE.Window.flags), mask);
 
     // Operations to execute after the above check
     if (flagsOp.set & flagsOp.clear) TRACELOG(LOG_WARNING, "WIN32: FLAGS: Flags 0x%x were both set and cleared", flagsOp.set & flagsOp.clear);
 
-    DWORD save = CORE.Window[activeWindowContext].flags;
-    CORE.Window[activeWindowContext].flags |= flagsOp.set;
-    CORE.Window[activeWindowContext].flags &= ~flagsOp.clear;
-    if (save != CORE.Window[activeWindowContext].flags) TRACELOG(LOG_DEBUG, "WIN32: FLAGS: Current deferred flags: 0x%x > 0x%x (diff 0x%x)", save, CORE.Window[activeWindowContext].flags, save ^ CORE.Window[activeWindowContext].flags);
+    DWORD save = CORE.Window.flags;
+    CORE.Window.flags |= flagsOp.set;
+    CORE.Window.flags &= ~flagsOp.clear;
+    if (save != CORE.Window.flags) TRACELOG(LOG_DEBUG, "WIN32: FLAGS: Current deferred flags: 0x%x > 0x%x (diff 0x%x)", save, CORE.Window.flags, save ^ CORE.Window.flags);
 
     return result;
 }
@@ -2806,7 +2806,7 @@ static void HandleKey(WPARAM wparam, LPARAM lparam, char state)
 
             bool isKeyRepeatEvent = ((HIWORD(lparam) & KF_REPEAT) != 0);
             if (isKeyRepeatEvent && (state == 1)) CORE.Input.Keyboard.keyRepeatInFrame[key] = 1;
-            if (!isKeyRepeatEvent && (key == CORE.Input.Keyboard.exitKey) && (state == 1)) CORE.Window[activeWindowContext].shouldClose = true;
+            if (!isKeyRepeatEvent && (key == CORE.Input.Keyboard.exitKey) && (state == 1)) CORE.Window.shouldClose = true;
         }
         else TRACELOG(LOG_WARNING, "INPUT: Unknown (or currently unhandled) virtual keycode %d (0x%x)", wparam, wparam);
     }
@@ -2884,37 +2884,37 @@ static void HandleRawInput(LPARAM lparam)
 // Handle window resizing event
 static void HandleWindowResize(HWND hwnd, int *width, int *height)
 {
-    if (CORE.Window[activeWindowContext].flags & FLAG_WINDOW_MINIMIZED) return;
+    if (CORE.Window.flags & FLAG_WINDOW_MINIMIZED) return;
 
     // Get client size (framebuffer inside the window)
     RECT rect = { 0 };
     GetClientRect(hwnd, &rect);
     SIZE clientSize = { rect.right, rect.bottom };
 
-    if ((CORE.Window[activeWindowContext].render.width != clientSize.cx) || (CORE.Window[activeWindowContext].render.height != clientSize.cy)) CORE.Window[activeWindowContext].resizedLastFrame = true;
-    CORE.Window[activeWindowContext].render.width = (int)clientSize.cx;
-    CORE.Window[activeWindowContext].render.height = (int)clientSize.cy;
-    CORE.Window[activeWindowContext].currentFbo.width = (int)clientSize.cx;
-    CORE.Window[activeWindowContext].currentFbo.height = (int)clientSize.cy;
+    if ((CORE.Window.render.width != clientSize.cx) || (CORE.Window.render.height != clientSize.cy)) CORE.Window.resizedLastFrame = true;
+    CORE.Window.render.width = (int)clientSize.cx;
+    CORE.Window.render.height = (int)clientSize.cy;
+    CORE.Window.currentFbo.width = (int)clientSize.cx;
+    CORE.Window.currentFbo.height = (int)clientSize.cy;
 
     float dpiScale = ((float)GetDpiForWindowCompat(hwnd))/96.0f;
-    bool highdpi = !!(CORE.Window[activeWindowContext].flags & FLAG_WINDOW_HIGHDPI);
+    bool highdpi = !!(CORE.Window.flags & FLAG_WINDOW_HIGHDPI);
     unsigned int screenWidth = highdpi? (unsigned int)roundf(((float)clientSize.cx)/dpiScale) : clientSize.cx;
     unsigned int screenHeight = highdpi? (unsigned int)roundf(((float)clientSize.cy)/dpiScale) : clientSize.cy;
-    CORE.Window[activeWindowContext].screen.width = screenWidth;
-    CORE.Window[activeWindowContext].screen.height = screenHeight;
+    CORE.Window.screen.width = screenWidth;
+    CORE.Window.screen.height = screenHeight;
 
-    if (AdoptWindowResize(CORE.Window[activeWindowContext].flags))
+    if (AdoptWindowResize(CORE.Window.flags))
     {
         TRACELOG(LOG_DEBUG, "WIN32: WINDOW: Updating app size to [%ix%i] from window resize", screenWidth, screenHeight);
         *width = screenWidth;
         *height = screenHeight;
     }
 
-    CORE.Window[activeWindowContext].screenScale = MatrixScale( (float)CORE.Window[activeWindowContext].render.width/CORE.Window[activeWindowContext].screen.width,
-        (float)CORE.Window[activeWindowContext].render.height/CORE.Window[activeWindowContext].screen.height, 1.0f);
+    CORE.Window.screenScale = MatrixScale( (float)CORE.Window.render.width/CORE.Window.screen.width,
+        (float)CORE.Window.render.height/CORE.Window.screen.height, 1.0f);
 
-    if (CORE.Window[activeWindowContext].flags & FLAG_WINDOW_HIGHDPI)
+    if (CORE.Window.flags & FLAG_WINDOW_HIGHDPI)
     {
         float mouseScale = 1.0f/dpiScale;
         CORE.Input.Mouse.scale = (Vector2){ mouseScale, mouseScale };
@@ -2924,7 +2924,7 @@ static void HandleWindowResize(HWND hwnd, int *width, int *height)
 // Update window style
 static void UpdateWindowStyle(HWND hwnd, unsigned desiredFlags)
 {
-    DWORD current = STYLE_MASK_WRITABLE & MakeWindowStyle(CORE.Window[activeWindowContext].flags);
+    DWORD current = STYLE_MASK_WRITABLE & MakeWindowStyle(CORE.Window.flags);
     DWORD desired = STYLE_MASK_WRITABLE & MakeWindowStyle(desiredFlags);
 
     if (current != desired)
@@ -2943,8 +2943,8 @@ static void UpdateWindowStyle(HWND hwnd, unsigned desiredFlags)
     // Minimized takes precedence over maximized
     Mized currentMized = MIZED_NONE;
     Mized desiredMized = MIZED_NONE;
-    if (CORE.Window[activeWindowContext].flags & FLAG_WINDOW_MINIMIZED) currentMized = MIZED_MIN;
-    else if (CORE.Window[activeWindowContext].flags & FLAG_WINDOW_MAXIMIZED) currentMized = MIZED_MAX;
+    if (CORE.Window.flags & FLAG_WINDOW_MINIMIZED) currentMized = MIZED_MIN;
+    else if (CORE.Window.flags & FLAG_WINDOW_MAXIMIZED) currentMized = MIZED_MAX;
     if (desiredFlags & FLAG_WINDOW_MINIMIZED) desiredMized = MIZED_MIN;
     else if (desiredFlags & FLAG_WINDOW_MAXIMIZED) desiredMized = MIZED_MAX;
 
@@ -2972,25 +2972,25 @@ static unsigned SanitizeFlags(unsigned flags)
 
         if (~flags & FLAG_WINDOW_RESIZABLE)
         {
-            if (!(CORE.Window[activeWindowContext].flags & FLAG_WINDOW_MAXIMIZED))
+            if (!(CORE.Window.flags & FLAG_WINDOW_MAXIMIZED))
             {
                 TRACELOG(LOG_WARNING, "WIN32: WINDOW: Cannot maximize a non-resizable window");
                 flags &= ~FLAG_WINDOW_MAXIMIZED;
             }
-            else if (CORE.Window[activeWindowContext].flags & FLAG_WINDOW_RESIZABLE)
+            else if (CORE.Window.flags & FLAG_WINDOW_RESIZABLE)
             {
                 TRACELOG(LOG_WARNING, "WIN32: WINDOW: Cannot set window as non-resizable when maximized");
                 flags |= FLAG_WINDOW_RESIZABLE;
             }
         }
-        else if (!(CORE.Window[activeWindowContext].flags & FLAG_WINDOW_MAXIMIZED))
+        else if (!(CORE.Window.flags & FLAG_WINDOW_MAXIMIZED))
         {
-            if (CORE.Window[activeWindowContext].flags & FLAG_WINDOW_MINIMIZED)
+            if (CORE.Window.flags & FLAG_WINDOW_MINIMIZED)
             {
                 // Window needs to be unminimized before it can be maximized since minimizing takes precedence
                 flags &= ~FLAG_WINDOW_MINIMIZED;
             }
-            else if ((flags & FLAG_WINDOW_MINIMIZED) && !(CORE.Window[activeWindowContext].flags & FLAG_WINDOW_MINIMIZED))
+            else if ((flags & FLAG_WINDOW_MINIMIZED) && !(CORE.Window.flags & FLAG_WINDOW_MINIMIZED))
             {
                 TRACELOG(LOG_WARNING, "WIN32: WINDOW: Cannot minimize and maximize a window in the same frame");
                 flags &= ~FLAG_WINDOW_MINIMIZED;
@@ -3000,16 +3000,16 @@ static unsigned SanitizeFlags(unsigned flags)
     }
 
     // Don't change flags that can't be updated after window initialization
-    flags = (flags & ~FLAG_MASK_NO_UPDATE) | (CORE.Window[activeWindowContext].flags & FLAG_MASK_NO_UPDATE);
+    flags = (flags & ~FLAG_MASK_NO_UPDATE) | (CORE.Window.flags & FLAG_MASK_NO_UPDATE);
 
     return flags;
 }
 
 // All window state changes from raylib flags go through this function. It performs
 // whatever operations are needed to update the window state to match the desired flags
-// In most cases this function should not update CORE.Window[activeWindowContext].flags directly, instead,
-// the window itself should update CORE.Window[activeWindowContext].flags in response to actual state changes
-// This means that CORE.Window[activeWindowContext].flags should always represent the actual state of the
+// In most cases this function should not update CORE.Window.flags directly, instead,
+// the window itself should update CORE.Window.flags in response to actual state changes
+// This means that CORE.Window.flags should always represent the actual state of the
 // window. This function will continue to perform these update operations so long as
 // the state continues to change
 //
@@ -3025,37 +3025,37 @@ static unsigned SanitizeFlags(unsigned flags)
 static void UpdateFlags(HWND hwnd, unsigned desiredFlags, int width, int height)
 {
     // Flags that apply immediately without needing any operations
-    CORE.Window[activeWindowContext].flags |= (desiredFlags & FLAG_MASK_NO_UPDATE);
+    CORE.Window.flags |= (desiredFlags & FLAG_MASK_NO_UPDATE);
 
     int vsync = (desiredFlags & FLAG_VSYNC_HINT)? 1 : 0;
     if (wglSwapIntervalEXT)
     {
         wglSwapIntervalEXT(vsync);
-        if (vsync) CORE.Window[activeWindowContext].flags |= FLAG_VSYNC_HINT;
-        else CORE.Window[activeWindowContext].flags &= ~FLAG_VSYNC_HINT;
+        if (vsync) CORE.Window.flags |= FLAG_VSYNC_HINT;
+        else CORE.Window.flags &= ~FLAG_VSYNC_HINT;
     }
 
     // TODO: Review flags update code
     DWORD previousStyle = 0;
     for (unsigned attempt = 1; ; attempt++)
     {
-        CheckFlags("UpdateFlags", hwnd, CORE.Window[activeWindowContext].flags, MakeWindowStyle(CORE.Window[activeWindowContext].flags), STYLE_MASK_ALL);
+        CheckFlags("UpdateFlags", hwnd, CORE.Window.flags, MakeWindowStyle(CORE.Window.flags), STYLE_MASK_ALL);
 
         bool windowSizeUpdated = false;
-        if (MakeWindowStyle(CORE.Window[activeWindowContext].flags) == MakeWindowStyle(desiredFlags))
+        if (MakeWindowStyle(CORE.Window.flags) == MakeWindowStyle(desiredFlags))
         {
             windowSizeUpdated = UpdateWindowSize(1, hwnd, width, height, desiredFlags);
-            if ((FLAG_MASK_REQUIRED & desiredFlags) == (FLAG_MASK_REQUIRED & CORE.Window[activeWindowContext].flags)) break;
+            if ((FLAG_MASK_REQUIRED & desiredFlags) == (FLAG_MASK_REQUIRED & CORE.Window.flags)) break;
         }
 
-        if ((attempt > 1) && (previousStyle == MakeWindowStyle(CORE.Window[activeWindowContext].flags)) && !windowSizeUpdated)
+        if ((attempt > 1) && (previousStyle == MakeWindowStyle(CORE.Window.flags)) && !windowSizeUpdated)
         {
             TRACELOG(LOG_ERROR, "WIN32: WINDOW: UpdateFlags() failed after %u attempt(s) wanted 0x%x but is 0x%x (diff=0x%x)",
-                attempt, desiredFlags, CORE.Window[activeWindowContext].flags, desiredFlags ^ CORE.Window[activeWindowContext].flags);
+                attempt, desiredFlags, CORE.Window.flags, desiredFlags ^ CORE.Window.flags);
             break;
         }
 
-        previousStyle = MakeWindowStyle(CORE.Window[activeWindowContext].flags);
+        previousStyle = MakeWindowStyle(CORE.Window.flags);
         UpdateWindowStyle(hwnd, desiredFlags);
     }
 }

@@ -299,7 +299,7 @@ typedef struct { unsigned int width; unsigned int height; } Size;
 
 // Core global state context data
 typedef struct CoreData {
-    struct {
+    struct CoreWindowData {
         const char *title;                  // Window text title const pointer
         unsigned int flags;                 // Configuration flags (bit based), keeps window state
         bool ready;                         // Check if window has been initialized successfully
@@ -322,7 +322,7 @@ typedef struct CoreData {
 
         char **dropFilepaths;               // Store dropped files paths pointers (provided by GLFW)
         unsigned int dropFileCount;         // Count dropped files strings
-    } Window[MAX_WINDOWS];             // multi-window: one entry per window
+    } Window;                               // multi-window: Active window data, other windows data stored in window context list
     struct {
         const char *basePath;               // Base path for data storage
     } Storage;
@@ -389,6 +389,8 @@ typedef struct CoreData {
     } Time;
 } CoreData;
 
+typedef struct CoreWindowData CoreWindowData;   // multi-window: Window data type (CORE.Window)
+
 //----------------------------------------------------------------------------------
 // Global Variables Definition
 //----------------------------------------------------------------------------------
@@ -396,8 +398,8 @@ RLAPI const char *raylib_version = RAYLIB_VERSION;  // raylib version exported s
 
 CoreData CORE = { 0 };                              // Global CORE state context
 
-// multi-window: Active window context, index into CORE.Window[]
-// NOTE: All window/graphics functions work on the active window context
+// multi-window: Active window context id
+// NOTE: All window/graphics functions work on the active window context, its data is stored in CORE.Window
 static int activeWindowContext = 0;
 
 static int logTypeLevel = LOG_INFO;                 // Minimum log type level
@@ -501,6 +503,8 @@ static bool SupportMultiWindow(void);                       // Check if platform
 static void ActivatePlatformContext(void);                  // Make the active window graphics context current
 static int SwitchWindowContext(int windowId, bool graphics); // Switch to a window context, returns previous context
 static bool IsPrimaryWindowContext(void);                   // Check if active window is the primary window (lowest open window id)
+static int GetNextWindowContextId(int windowId);            // Get next open window id (ascending order), first one if windowId < 0, -1 if none
+static CoreWindowData *GetWindowContextData(int windowId);  // Get window data (CORE.Window for the active window), NULL if not found
 
 static void ScanDirectoryFiles(const char *basePath, FilePathList *list, const char *filter, unsigned int expectedFileCount, bool scanSubdirs); // Scan all files and directories in a base path
 
@@ -553,6 +557,121 @@ static void ActivatePlatformContext(void) { }
 // Module Functions Definition: Multi-window
 //----------------------------------------------------------------------------------
 
+// Window context list node
+// NOTE: Active window data lives in CORE.Window (and platform PLATFORM_WINDOW_DATA),
+// node data is only valid for inactive windows, it is swapped on window context switch
+typedef struct WindowContextNode {
+    int id;                             // Window context id
+    CoreWindowData window;              // Window data (when not active)
+#if defined(PLATFORM_SUPPORTS_MULTI_WINDOW)
+    PlatformWindowData platform;        // Window platform data (when not active)
+#endif
+    struct WindowContextNode *next;     // Next window, list sorted by id
+} WindowContextNode;
+
+static WindowContextNode *windowContextList = NULL; // List of open (or initializing) windows, sorted by id
+
+// Find window context node by id
+static WindowContextNode *FindWindowContextNode(int windowId)
+{
+    for (WindowContextNode *node = windowContextList; node != NULL; node = node->next)
+    {
+        if (node->id == windowId) return node;
+    }
+
+    return NULL;
+}
+
+// Add a new window context node, using the lowest free id
+static WindowContextNode *AddWindowContextNode(void)
+{
+    WindowContextNode *node = (WindowContextNode *)RL_CALLOC(1, sizeof(WindowContextNode));
+
+    // List is sorted by id, find first gap
+    WindowContextNode *previous = NULL;
+    WindowContextNode *current = windowContextList;
+    int id = 0;
+
+    while ((current != NULL) && (current->id == id))
+    {
+        previous = current;
+        current = current->next;
+        id++;
+    }
+
+    node->id = id;
+    node->next = current;
+    if (previous == NULL) windowContextList = node;
+    else previous->next = node;
+
+    return node;
+}
+
+// Remove window context node by id
+static void RemoveWindowContextNode(int windowId)
+{
+    WindowContextNode *previous = NULL;
+
+    for (WindowContextNode *node = windowContextList; node != NULL; node = node->next)
+    {
+        if (node->id == windowId)
+        {
+            if (previous == NULL) windowContextList = node->next;
+            else previous->next = node->next;
+
+            RL_FREE(node);
+            return;
+        }
+
+        previous = node;
+    }
+}
+
+// Get number of windows in the list
+static int GetWindowContextCount(void)
+{
+    int count = 0;
+    for (WindowContextNode *node = windowContextList; node != NULL; node = node->next) count++;
+
+    return count;
+}
+
+// Get next open window id (ascending order), first one if windowId < 0, -1 if none
+static int GetNextWindowContextId(int windowId)
+{
+    for (WindowContextNode *node = windowContextList; node != NULL; node = node->next)
+    {
+        if (node->id > windowId) return node->id;
+    }
+
+    return -1;
+}
+
+// Get window data (CORE.Window for the active window), NULL if not found
+static CoreWindowData *GetWindowContextData(int windowId)
+{
+    WindowContextNode *node = FindWindowContextNode(windowId);
+
+    if (node == NULL) return NULL;
+    if (windowId == activeWindowContext) return &CORE.Window;
+
+    return &node->window;
+}
+
+#if defined(PLATFORM_SUPPORTS_MULTI_WINDOW)
+// Get window platform data (PLATFORM_WINDOW_DATA for the active window), NULL if not found
+// NOTE: Declared by platforms supporting multiple windows
+static void *GetWindowContextPlatformData(int windowId)
+{
+    WindowContextNode *node = FindWindowContextNode(windowId);
+
+    if (node == NULL) return NULL;
+    if (windowId == activeWindowContext) return &PLATFORM_WINDOW_DATA;
+
+    return &node->platform;
+}
+#endif
+
 // Get the active window context id
 int GetActiveWindowContext(void)
 {
@@ -565,22 +684,38 @@ int GetActiveWindowContext(void)
 // NOTE: Primary window handles frame timing and global input state updates
 static bool IsPrimaryWindowContext(void)
 {
-    for (int i = 0; i < MAX_WINDOWS; i++)
-    {
-        if (CORE.Window[i].ready) return (i == activeWindowContext);
-    }
+    if (windowContextList == NULL) return true;
 
-    return true;
+    return (windowContextList->id == activeWindowContext);
 }
 
 // Switch to a window context, returns previous window context
-// NOTE: If graphics is requested, platform graphic context and rlgl context are also switched
+// NOTE: Active window data is swapped into CORE.Window (and platform data),
+// if graphics is requested, platform graphic context and rlgl context are also switched
 static int SwitchWindowContext(int windowId, bool graphics)
 {
     int previousContext = activeWindowContext;
 
-    if ((windowId < 0) || (windowId >= MAX_WINDOWS) || (windowId == activeWindowContext)) return previousContext;
+    if (windowId == activeWindowContext) return previousContext;
 
+    WindowContextNode *nextNode = FindWindowContextNode(windowId);
+    if (nextNode == NULL) return previousContext;
+
+    // Store current window data (if window still exists)
+    WindowContextNode *currentNode = FindWindowContextNode(activeWindowContext);
+    if (currentNode != NULL)
+    {
+        currentNode->window = CORE.Window;
+#if defined(PLATFORM_SUPPORTS_MULTI_WINDOW)
+        currentNode->platform = PLATFORM_WINDOW_DATA;
+#endif
+    }
+
+    // Load requested window data
+    CORE.Window = nextNode->window;
+#if defined(PLATFORM_SUPPORTS_MULTI_WINDOW)
+    PLATFORM_WINDOW_DATA = nextNode->platform;
+#endif
     activeWindowContext = windowId;
 
     if (graphics)
@@ -597,7 +732,9 @@ int SetActiveWindowContext(int windowId)
 {
     if (!SupportMultiWindow()) return 0;
 
-    if ((windowId < 0) || (windowId >= MAX_WINDOWS) || !CORE.Window[windowId].ready)
+    CoreWindowData *window = GetWindowContextData(windowId);
+
+    if ((window == NULL) || !window->ready)
     {
         TRACELOG(LOG_WARNING, "WINDOW: [ID %i] Window context not available", windowId);
         return -1;
@@ -675,32 +812,21 @@ int SetActiveWindowContext(int windowId)
 // NOTE: InitWindow() initializes the main window, use InitWindowPro() to create additional windows
 void InitWindow(int width, int height, const char *title)
 {
-    for (int i = 0; i < MAX_WINDOWS; i++)
+    if (windowContextList != NULL)
     {
-        if (CORE.Window[i].ready)
-        {
-            TRACELOG(LOG_WARNING, "WINDOW: Window already initialized, use InitWindowPro() to create additional windows");
-            return;
-        }
+        TRACELOG(LOG_WARNING, "WINDOW: Window already initialized, use InitWindowPro() to create additional windows");
+        return;
     }
 
-    // NOTE: Flags set with SetConfigFlags() are stored on window context 0
-    InitWindowPro(width, height, title, CORE.Window[0].flags);
+    // NOTE: Flags set with SetConfigFlags() before window creation are stored in CORE.Window
+    InitWindowPro(width, height, title, CORE.Window.flags);
 }
 
 // Initialize a new window and OpenGL context, returns the window context id (-1 on failure)
 // NOTE: The new window becomes the active window context
 int InitWindowPro(int width, int height, const char *title, unsigned int flags)
 {
-    // Find a free window slot
-    int windowId = -1;
-    int windowCount = 0;
-
-    for (int i = 0; i < MAX_WINDOWS; i++)
-    {
-        if (CORE.Window[i].ready) windowCount++;
-        else if (windowId == -1) windowId = i;
-    }
+    int windowCount = GetWindowContextCount();
 
     if ((windowCount > 0) && !SupportMultiWindow())
     {
@@ -708,19 +834,16 @@ int InitWindowPro(int width, int height, const char *title, unsigned int flags)
         return -1;
     }
 
-    if (windowId < 0)
-    {
-        TRACELOG(LOG_WARNING, "WINDOW: Maximum number of windows reached (MAX_WINDOWS: %i)", MAX_WINDOWS);
-        return -1;
-    }
-
     bool firstWindow = (windowCount == 0);
+
+    // Add a new window context, using the lowest free window id
+    int windowId = AddWindowContextNode()->id;
 
     // Switch to the new window context
     // NOTE: Platform graphics context is made current by InitPlatform() when created
     int previousContext = SwitchWindowContext(windowId, false);
     rlSetActiveContext(windowId);
-    CORE.Window[windowId].flags = flags;
+    CORE.Window.flags = flags;
 
     if (firstWindow)
     {
@@ -780,12 +903,12 @@ int InitWindowPro(int width, int height, const char *title, unsigned int flags)
     else TRACELOG(LOG_INFO, "WINDOW: [ID %i] Initializing additional window", windowId);
 
     // Initialize window data
-    CORE.Window[activeWindowContext].screen.width = width;
-    CORE.Window[activeWindowContext].screen.height = height;
+    CORE.Window.screen.width = width;
+    CORE.Window.screen.height = height;
 
-    CORE.Window[activeWindowContext].eventWaiting = false;
-    CORE.Window[activeWindowContext].screenScale = MatrixIdentity(); // No draw scaling required by default
-    if ((title != NULL) && (title[0] != 0)) CORE.Window[activeWindowContext].title = title;
+    CORE.Window.eventWaiting = false;
+    CORE.Window.screenScale = MatrixIdentity(); // No draw scaling required by default
+    if ((title != NULL) && (title[0] != 0)) CORE.Window.title = title;
 
     // Initialize global input state
     // NOTE: Input state is shared by all windows, only initialized with first window
@@ -805,8 +928,8 @@ int InitWindowPro(int width, int height, const char *title, unsigned int flags)
     {
         TRACELOG(LOG_WARNING, "SYSTEM: Failed to initialize platform");
 
-        // Restore previous window context
-        memset(&CORE.Window[windowId], 0, sizeof(CORE.Window[windowId]));
+        // Remove failed window context and restore previous one
+        RemoveWindowContextNode(windowId);
         if (!firstWindow) SwitchWindowContext(previousContext, true);
         else rlSetActiveContext(previousContext);
 
@@ -814,22 +937,22 @@ int InitWindowPro(int width, int height, const char *title, unsigned int flags)
     }
 
     // Initialize render dimensions for embedded platforms
-    // NOTE: On desktop platforms (GLFW, SDL, etc.), CORE.Window[activeWindowContext].render.width/height are set during window creation
+    // NOTE: On desktop platforms (GLFW, SDL, etc.), CORE.Window.render.width/height are set during window creation
     // On embedded platforms with no window manager, InitPlatform() doesn't set these values, so they should be initialized
     // here from screen dimensions (which are set from the InitWindow parameters)
-    if ((CORE.Window[activeWindowContext].render.width == 0) || (CORE.Window[activeWindowContext].render.height == 0))
+    if ((CORE.Window.render.width == 0) || (CORE.Window.render.height == 0))
     {
-        CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width;
-        CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height;
+        CORE.Window.render.width = CORE.Window.screen.width;
+        CORE.Window.render.height = CORE.Window.screen.height;
     }
     //--------------------------------------------------------------
 
     // Initialize rlgl default data (buffers and shaders)
     // NOTE: Current fbo size stored as globals in rlgl for convenience
-    rlglInit(CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
+    rlglInit(CORE.Window.render.width, CORE.Window.render.height);
 
     // Setup default viewport
-    SetupViewport(CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
+    SetupViewport(CORE.Window.render.width, CORE.Window.render.height);
 
     // multi-window: Window contexts share graphics objects, default font and shapes texture
     // are only set up with the first window and shared by all windows
@@ -843,7 +966,7 @@ int InitWindowPro(int width, int height, const char *title, unsigned int flags)
         // Set font white rectangle for shapes drawing, so shapes and text can be batched together
         // WARNING: rshapes module is required, if not available, default internal white rectangle is used
         Rectangle rec = GetFontDefault().recs[95];
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_MSAA_4X_HINT))
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_MSAA_4X_HINT))
         {
             // NOTE: Try to maximize rec padding to avoid pixel bleeding on MSAA filtering
             SetShapesTexture(GetFontDefault().texture, (Rectangle){ rec.x + 2, rec.y + 2, 1, 1 });
@@ -864,7 +987,7 @@ int InitWindowPro(int width, int height, const char *title, unsigned int flags)
 #endif
     }
 
-    CORE.Window[activeWindowContext].shouldClose = false;
+    CORE.Window.shouldClose = false;
 
     if (firstWindow)
     {
@@ -889,14 +1012,10 @@ int InitWindowPro(int width, int height, const char *title, unsigned int flags)
 // the lowest open window id becomes the active window context
 void CloseWindow(void)
 {
-    if (!CORE.Window[activeWindowContext].ready) return;
+    if (!CORE.Window.ready) return;
 
     // multi-window: Default font is shared by all windows, only unloaded with the last window
-    bool lastWindow = true;
-    for (int i = 0; i < MAX_WINDOWS; i++)
-    {
-        if ((i != activeWindowContext) && CORE.Window[i].ready) lastWindow = false;
-    }
+    bool lastWindow = (GetWindowContextCount() <= 1);
 
 #if SUPPORT_MODULE_RTEXT
     if (lastWindow) UnloadFontDefault();        // WARNING: Module required: rtext
@@ -912,21 +1031,18 @@ void CloseWindow(void)
     int closedWindowId = activeWindowContext;
 
     // Free dropped files not unloaded by user
-    if (CORE.Window[closedWindowId].dropFileCount > 0)
+    if (CORE.Window.dropFileCount > 0)
     {
-        for (unsigned int i = 0; i < CORE.Window[closedWindowId].dropFileCount; i++) RL_FREE(CORE.Window[closedWindowId].dropFilepaths[i]);
-        RL_FREE(CORE.Window[closedWindowId].dropFilepaths);
+        for (unsigned int i = 0; i < CORE.Window.dropFileCount; i++) RL_FREE(CORE.Window.dropFilepaths[i]);
+        RL_FREE(CORE.Window.dropFilepaths);
     }
 
-    // Clear window data, in case new window is initialized
-    memset(&CORE.Window[closedWindowId], 0, sizeof(CORE.Window[closedWindowId]));
+    // Remove window context and clear window data, in case new window is initialized
+    RemoveWindowContextNode(closedWindowId);
+    memset(&CORE.Window, 0, sizeof(CORE.Window));
 
-    // Find remaining open window
-    int nextWindowId = -1;
-    for (int i = 0; i < MAX_WINDOWS; i++)
-    {
-        if (CORE.Window[i].ready) { nextWindowId = i; break; }
-    }
+    // Find remaining open window (lowest id)
+    int nextWindowId = GetNextWindowContextId(-1);
 
     if (nextWindowId >= 0)
     {
@@ -949,61 +1065,61 @@ void CloseWindow(void)
 // Check if window has been initialized successfully
 bool IsWindowReady(void)
 {
-    return CORE.Window[activeWindowContext].ready;
+    return CORE.Window.ready;
 }
 
 // Check if window is currently fullscreen
 bool IsWindowFullscreen(void)
 {
-    return FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE);
+    return FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
 }
 
 // Check if window is currently hidden
 bool IsWindowHidden(void)
 {
-    return FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN);
+    return FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIDDEN);
 }
 
 // Check if window has been minimized
 bool IsWindowMinimized(void)
 {
-    return FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED);
+    return FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED);
 }
 
 // Check if window has been maximized
 bool IsWindowMaximized(void)
 {
-    return FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);
+    return FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);
 }
 
 // Check if window has the focus
 bool IsWindowFocused(void)
 {
-    return !FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED);
+    return !FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
 }
 
 // Check if window has been resizedLastFrame
 bool IsWindowResized(void)
 {
-    return CORE.Window[activeWindowContext].resizedLastFrame;
+    return CORE.Window.resizedLastFrame;
 }
 
 // Check if one specific window flag is enabled
 bool IsWindowState(unsigned int flag)
 {
-    return FLAG_IS_SET(CORE.Window[activeWindowContext].flags, flag);
+    return FLAG_IS_SET(CORE.Window.flags, flag);
 }
 
 // Get current screen width
 int GetScreenWidth(void)
 {
-    return CORE.Window[activeWindowContext].screen.width;
+    return CORE.Window.screen.width;
 }
 
 // Get current screen height
 int GetScreenHeight(void)
 {
-    return CORE.Window[activeWindowContext].screen.height;
+    return CORE.Window.screen.height;
 }
 
 // Get current render width which is equal to screen width*dpi scale
@@ -1011,8 +1127,8 @@ int GetRenderWidth(void)
 {
     int width = 0;
 
-    if (CORE.Window[activeWindowContext].usingFbo) width = CORE.Window[activeWindowContext].currentFbo.width;
-    else width = CORE.Window[activeWindowContext].render.width;
+    if (CORE.Window.usingFbo) width = CORE.Window.currentFbo.width;
+    else width = CORE.Window.render.width;
 
     return width;
 }
@@ -1022,8 +1138,8 @@ int GetRenderHeight(void)
 {
     int height = 0;
 
-    if (CORE.Window[activeWindowContext].usingFbo) height = CORE.Window[activeWindowContext].currentFbo.height;
-    else height = CORE.Window[activeWindowContext].render.height;
+    if (CORE.Window.usingFbo) height = CORE.Window.currentFbo.height;
+    else height = CORE.Window.render.height;
 
     return height;
 }
@@ -1031,13 +1147,13 @@ int GetRenderHeight(void)
 // Enable waiting for events on EndDrawing(), no automatic event polling
 void EnableEventWaiting(void)
 {
-    CORE.Window[activeWindowContext].eventWaiting = true;
+    CORE.Window.eventWaiting = true;
 }
 
 // Disable waiting for events on EndDrawing(), automatic events polling
 void DisableEventWaiting(void)
 {
-    CORE.Window[activeWindowContext].eventWaiting = false;
+    CORE.Window.eventWaiting = false;
 }
 
 // Check if cursor is not visible
@@ -1074,7 +1190,7 @@ void BeginDrawing(void)
     CORE.Time.previous = CORE.Time.current;
 
     rlLoadIdentity();                   // Reset current matrix (modelview)
-    rlMultMatrixf(MatrixToFloat(CORE.Window[activeWindowContext].screenScale)); // Apply screen scaling
+    rlMultMatrixf(MatrixToFloat(CORE.Window.screenScale)); // Apply screen scaling
 
     //rlTranslatef(0.375, 0.375, 0);    // HACK to have 2D pixel-perfect drawing on OpenGL 1.1
                                         // NOTE: Not required with OpenGL 3.3+
@@ -1150,7 +1266,7 @@ void EndMode2D(void)
 
     rlLoadIdentity();               // Reset current matrix (modelview)
 
-    if (rlGetActiveFramebuffer() == 0) rlMultMatrixf(MatrixToFloat(CORE.Window[activeWindowContext].screenScale)); // Apply screen scaling if required
+    if (rlGetActiveFramebuffer() == 0) rlMultMatrixf(MatrixToFloat(CORE.Window.screenScale)); // Apply screen scaling if required
 }
 
 // Initializes 3D mode with custom camera (3D)
@@ -1162,7 +1278,7 @@ void BeginMode3D(Camera camera)
     rlPushMatrix();                 // Save previous matrix, which contains the settings for the 2d ortho projection
     rlLoadIdentity();               // Reset current matrix (projection)
 
-    float aspect = (float)CORE.Window[activeWindowContext].currentFbo.width/(float)CORE.Window[activeWindowContext].currentFbo.height;
+    float aspect = (float)CORE.Window.currentFbo.width/(float)CORE.Window.currentFbo.height;
 
     // NOTE: zNear and zFar values are important when computing depth buffer values
     if (camera.projection == CAMERA_PERSPECTIVE)
@@ -1203,7 +1319,7 @@ void EndMode3D(void)
     rlMatrixMode(RL_MODELVIEW);     // Switch back to modelview matrix
     rlLoadIdentity();               // Reset current matrix (modelview)
 
-    if (rlGetActiveFramebuffer() == 0) rlMultMatrixf(MatrixToFloat(CORE.Window[activeWindowContext].screenScale)); // Apply screen scaling if required
+    if (rlGetActiveFramebuffer() == 0) rlMultMatrixf(MatrixToFloat(CORE.Window.screenScale)); // Apply screen scaling if required
 
     rlDisableDepthTest();           // Disable DEPTH_TEST for 2D
 }
@@ -1234,9 +1350,9 @@ void BeginTextureMode(RenderTexture2D target)
 
     // Setup current width/height for proper aspect ratio
     // calculation when using BeginTextureMode()
-    CORE.Window[activeWindowContext].currentFbo.width = target.texture.width;
-    CORE.Window[activeWindowContext].currentFbo.height = target.texture.height;
-    CORE.Window[activeWindowContext].usingFbo = true;
+    CORE.Window.currentFbo.width = target.texture.width;
+    CORE.Window.currentFbo.height = target.texture.height;
+    CORE.Window.usingFbo = true;
 }
 
 // End drawing to render texture
@@ -1247,17 +1363,17 @@ void EndTextureMode(void)
     rlDisableFramebuffer();         // Disable render target (fbo)
 
     // Set viewport to default framebuffer size
-    SetupViewport(CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
+    SetupViewport(CORE.Window.render.width, CORE.Window.render.height);
 
     // Go back to the modelview state from BeginDrawing, back to the main framebuffer
     rlMatrixMode(RL_MODELVIEW);     // Switch back to modelview matrix
     rlLoadIdentity();               // Reset current matrix (modelview)
-    rlMultMatrixf(MatrixToFloat(CORE.Window[activeWindowContext].screenScale)); // Apply screen scaling if required
+    rlMultMatrixf(MatrixToFloat(CORE.Window.screenScale)); // Apply screen scaling if required
 
     // Reset current fbo to screen size
-    CORE.Window[activeWindowContext].currentFbo.width = CORE.Window[activeWindowContext].render.width;
-    CORE.Window[activeWindowContext].currentFbo.height = CORE.Window[activeWindowContext].render.height;
-    CORE.Window[activeWindowContext].usingFbo = false;
+    CORE.Window.currentFbo.width = CORE.Window.render.width;
+    CORE.Window.currentFbo.height = CORE.Window.render.height;
+    CORE.Window.usingFbo = false;
 }
 
 // Begin custom shader mode
@@ -1294,22 +1410,22 @@ void BeginScissorMode(int x, int y, int width, int height)
     rlEnableScissorTest();
 
 #if defined(__APPLE__)
-    if (!CORE.Window[activeWindowContext].usingFbo)
+    if (!CORE.Window.usingFbo)
     {
         Vector2 scale = { 1.0f, 1.0f };
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI) && !FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE)) scale = GetWindowScaleDPI();
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI) && !FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE)) scale = GetWindowScaleDPI();
         rlScissor((int)(x*scale.x), (int)(GetScreenHeight()*scale.y - (((y + height)*scale.y))), (int)(width*scale.x), (int)(height*scale.y));
     }
 #else
-    if (!CORE.Window[activeWindowContext].usingFbo && FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI) && !FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE))
+    if (!CORE.Window.usingFbo && FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI) && !FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE))
     {
         Vector2 scale = GetWindowScaleDPI();
-        rlScissor((int)(x*scale.x), (int)(CORE.Window[activeWindowContext].currentFbo.height - (y + height)*scale.y), (int)(width*scale.x), (int)(height*scale.y));
+        rlScissor((int)(x*scale.x), (int)(CORE.Window.currentFbo.height - (y + height)*scale.y), (int)(width*scale.x), (int)(height*scale.y));
     }
 #endif
     else
     {
-        rlScissor(x, CORE.Window[activeWindowContext].currentFbo.height - (y + height), width, height);
+        rlScissor(x, CORE.Window.currentFbo.height - (y + height), width, height);
     }
 }
 
@@ -2029,8 +2145,8 @@ void TakeScreenshot(const char *fileName)
     // Security check to (partially) avoid malicious code
     if (strchr(fileName, '\'') != NULL) { TRACELOG(LOG_WARNING, "SYSTEM: Provided fileName could be potentially malicious, avoid [\'] character"); return; }
 
-    unsigned char *imgData = rlReadScreenPixels(CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
-    Image image = { imgData, CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 };
+    unsigned char *imgData = rlReadScreenPixels(CORE.Window.render.width, CORE.Window.render.height);
+    Image image = { imgData, CORE.Window.render.width, CORE.Window.render.height, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 };
 
     char path[MAX_FILEPATH_LENGTH] = { 0 };
     if (!IsPathAbsolute(fileName)) snprintf(path, MAX_FILEPATH_LENGTH, "%s", TextFormat("%s/%s", CORE.Storage.basePath, fileName));
@@ -2052,11 +2168,11 @@ void TakeScreenshot(const char *fileName)
 // To configure window states after creation, use SetWindowState()
 void SetConfigFlags(unsigned int flags)
 {
-    if (CORE.Window[activeWindowContext].ready) TRACELOG(LOG_WARNING, "WINDOW: SetConfigFlags called after window initialization, Use \"SetWindowState\" to set flags instead");
+    if (CORE.Window.ready) TRACELOG(LOG_WARNING, "WINDOW: SetConfigFlags called after window initialization, Use \"SetWindowState\" to set flags instead");
 
     // Selected flags are set but not evaluated at this point,
     // flag evaluation happens at InitWindow() or SetWindowState()
-    FLAG_SET(CORE.Window[activeWindowContext].flags, flags);
+    FLAG_SET(CORE.Window.flags, flags);
 }
 
 //----------------------------------------------------------------------------------
@@ -3180,7 +3296,7 @@ bool IsFileDropped(void)
 {
     bool result = false;
 
-    if (CORE.Window[activeWindowContext].dropFileCount > 0) result = true;
+    if (CORE.Window.dropFileCount > 0) result = true;
 
     return result;
 }
@@ -3190,8 +3306,8 @@ FilePathList LoadDroppedFiles(void)
 {
     FilePathList files = { 0 };
 
-    files.count = CORE.Window[activeWindowContext].dropFileCount;
-    files.paths = CORE.Window[activeWindowContext].dropFilepaths;
+    files.count = CORE.Window.dropFileCount;
+    files.paths = CORE.Window.dropFilepaths;
 
     return files;
 }
@@ -3207,8 +3323,8 @@ void UnloadDroppedFiles(FilePathList files)
 
         RL_FREE(files.paths);
 
-        CORE.Window[activeWindowContext].dropFileCount = 0;
-        CORE.Window[activeWindowContext].dropFilepaths = NULL;
+        CORE.Window.dropFileCount = 0;
+        CORE.Window.dropFilepaths = NULL;
     }
 }
 
@@ -4066,7 +4182,7 @@ void PlayAutomationEvent(AutomationEvent event)
             case INPUT_GESTURE: GESTURES.current = event.params[0]; break;     // param[0]: gesture (enum Gesture) -> rgestures.h: GESTURES.current
     #endif
             // Window event
-            case WINDOW_CLOSE: CORE.Window[activeWindowContext].shouldClose = true; break;
+            case WINDOW_CLOSE: CORE.Window.shouldClose = true; break;
             case WINDOW_MAXIMIZE: MaximizeWindow(); break;
             case WINDOW_MINIMIZE: MinimizeWindow(); break;
             case WINDOW_RESIZE: SetWindowSize(event.params[0], event.params[1]); break;
@@ -4543,18 +4659,18 @@ void InitTimer(void)
 // Set viewport for a provided width and height
 void SetupViewport(int width, int height)
 {
-    CORE.Window[activeWindowContext].render.width = width;
-    CORE.Window[activeWindowContext].render.height = height;
+    CORE.Window.render.width = width;
+    CORE.Window.render.height = height;
 
     // Set viewport width and height
-    rlViewport(CORE.Window[activeWindowContext].renderOffset.x/2, CORE.Window[activeWindowContext].renderOffset.y/2, CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
+    rlViewport(CORE.Window.renderOffset.x/2, CORE.Window.renderOffset.y/2, CORE.Window.render.width, CORE.Window.render.height);
 
     rlMatrixMode(RL_PROJECTION);        // Switch to projection matrix
     rlLoadIdentity();                   // Reset current matrix (projection)
 
     // Set orthographic projection to current framebuffer size
     // NOTE: Configured top-left corner as (0, 0)
-    rlOrtho(0.0f, (float)CORE.Window[activeWindowContext].render.width, (float)CORE.Window[activeWindowContext].render.height, 0.0f, 0.0f, 1.0f);
+    rlOrtho(0.0f, (float)CORE.Window.render.width, (float)CORE.Window.render.height, 0.0f, 0.0f, 1.0f);
 
     rlMatrixMode(RL_MODELVIEW);         // Switch back to modelview matrix
     rlLoadIdentity();                   // Reset current matrix (modelview)

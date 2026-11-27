@@ -492,21 +492,21 @@ static void RGFW_cb_dropfunc(const RGFW_event *e)
 {
     if (e->common.win != platform.window) return;
 
-    if (CORE.Window[activeWindowContext].dropFileCount == 0)
+    if (CORE.Window.dropFileCount == 0)
     {
-        CORE.Window[activeWindowContext].dropFilepaths = (char **)RL_CALLOC(1024, sizeof(char *));
+        CORE.Window.dropFilepaths = (char **)RL_CALLOC(1024, sizeof(char *));
 
-        CORE.Window[activeWindowContext].dropFilepaths[CORE.Window[activeWindowContext].dropFileCount] = (char *)RL_CALLOC(MAX_FILEPATH_LENGTH, sizeof(char));
-        snprintf(CORE.Window[activeWindowContext].dropFilepaths[CORE.Window[activeWindowContext].dropFileCount], MAX_FILEPATH_LENGTH, "%s", e->drop.value->data);
+        CORE.Window.dropFilepaths[CORE.Window.dropFileCount] = (char *)RL_CALLOC(MAX_FILEPATH_LENGTH, sizeof(char));
+        snprintf(CORE.Window.dropFilepaths[CORE.Window.dropFileCount], MAX_FILEPATH_LENGTH, "%s", e->drop.value->data);
 
-        CORE.Window[activeWindowContext].dropFileCount++;
+        CORE.Window.dropFileCount++;
     }
-    else if (CORE.Window[activeWindowContext].dropFileCount < 1024)
+    else if (CORE.Window.dropFileCount < 1024)
     {
-        CORE.Window[activeWindowContext].dropFilepaths[CORE.Window[activeWindowContext].dropFileCount] = (char *)RL_CALLOC(MAX_FILEPATH_LENGTH, sizeof(char));
-        snprintf(CORE.Window[activeWindowContext].dropFilepaths[CORE.Window[activeWindowContext].dropFileCount], MAX_FILEPATH_LENGTH, "%s", e->drop.value->data);
+        CORE.Window.dropFilepaths[CORE.Window.dropFileCount] = (char *)RL_CALLOC(MAX_FILEPATH_LENGTH, sizeof(char));
+        snprintf(CORE.Window.dropFilepaths[CORE.Window.dropFileCount], MAX_FILEPATH_LENGTH, "%s", e->drop.value->data);
 
-        CORE.Window[activeWindowContext].dropFileCount++;
+        CORE.Window.dropFileCount++;
     }
     else TRACELOG(LOG_WARNING, "FILE: Maximum drag and drop files at once is limited to 1024 files!");
 }
@@ -514,70 +514,70 @@ static void RGFW_cb_windowresizefunc(const RGFW_event *e)
 {
     if (e->common.win != platform.window) return;
 
-    CORE.Window[activeWindowContext].resizedLastFrame = true;
+    CORE.Window.resizedLastFrame = true;
 
     #if defined(__APPLE__)
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI))
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
         {
             RGFW_monitor *currentMonitor = RGFW_window_getMonitor(platform.window);
             SetupViewport(platform.window->w*currentMonitor->pixelRatio, platform.window->h*currentMonitor->pixelRatio);
-            CORE.Window[activeWindowContext].screenScale = MatrixScale(currentMonitor->pixelRatio, currentMonitor->pixelRatio, 1.0f);
+            CORE.Window.screenScale = MatrixScale(currentMonitor->pixelRatio, currentMonitor->pixelRatio, 1.0f);
 
-            CORE.Window[activeWindowContext].screen.width = platform.window->w;
-            CORE.Window[activeWindowContext].screen.height = platform.window->h;
-            CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width*currentMonitor->pixelRatio;
-            CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height*currentMonitor->pixelRatio;
+            CORE.Window.screen.width = platform.window->w;
+            CORE.Window.screen.height = platform.window->h;
+            CORE.Window.render.width = CORE.Window.screen.width*currentMonitor->pixelRatio;
+            CORE.Window.render.height = CORE.Window.screen.height*currentMonitor->pixelRatio;
         }
         else
         {
             SetupViewport(platform.window->w, platform.window->h);
-            CORE.Window[activeWindowContext].screen.width = platform.window->w;
-            CORE.Window[activeWindowContext].screen.height = platform.window->h;
-            CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width;
-            CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height;
+            CORE.Window.screen.width = platform.window->w;
+            CORE.Window.screen.height = platform.window->h;
+            CORE.Window.render.width = CORE.Window.screen.width;
+            CORE.Window.render.height = CORE.Window.screen.height;
         }
 
-        CORE.Window[activeWindowContext].currentFbo.width = CORE.Window[activeWindowContext].render.width;
-        CORE.Window[activeWindowContext].currentFbo.height = CORE.Window[activeWindowContext].render.height;
+        CORE.Window.currentFbo.width = CORE.Window.render.width;
+        CORE.Window.currentFbo.height = CORE.Window.render.height;
     #elif defined(PLATFORM_WEB_RGFW)
         // do nothing but prevent other behavior
     #else
         SetupViewport(platform.window->w, platform.window->h);
 
         // Consider content scaling if required
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI))
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
         {
             Vector2 scaleDpi = GetWindowScaleDPI();
-            CORE.Window[activeWindowContext].screen.width = (int)(platform.window->w/scaleDpi.x);
-            CORE.Window[activeWindowContext].screen.height = (int)(platform.window->h/scaleDpi.y);
-            CORE.Window[activeWindowContext].screenScale = MatrixScale(scaleDpi.x, scaleDpi.y, 1.0f);
+            CORE.Window.screen.width = (int)(platform.window->w/scaleDpi.x);
+            CORE.Window.screen.height = (int)(platform.window->h/scaleDpi.y);
+            CORE.Window.screenScale = MatrixScale(scaleDpi.x, scaleDpi.y, 1.0f);
         }
         else
         {
-            CORE.Window[activeWindowContext].screen.width = platform.window->w;
-            CORE.Window[activeWindowContext].screen.height = platform.window->h;
+            CORE.Window.screen.width = platform.window->w;
+            CORE.Window.screen.height = platform.window->h;
         }
 
-        CORE.Window[activeWindowContext].currentFbo.width = CORE.Window[activeWindowContext].screen.width;
-        CORE.Window[activeWindowContext].currentFbo.height = CORE.Window[activeWindowContext].screen.height;
+        CORE.Window.currentFbo.width = CORE.Window.screen.width;
+        CORE.Window.currentFbo.height = CORE.Window.screen.height;
     #endif
 
     #if defined(GRAPHICS_API_OPENGL_SOFTWARE)
         #if defined(__APPLE__)
             RGFW_monitor *currentMonitor = RGFW_window_getMonitor(platform.window);
-            CORE.Window[activeWindowContext].screenScale = MatrixScale(currentMonitor->pixelRatio, currentMonitor->pixelRatio, 1.0f);
+            CORE.Window.screenScale = MatrixScale(currentMonitor->pixelRatio, currentMonitor->pixelRatio, 1.0f);
             SetupViewport(platform.window->w*currentMonitor->pixelRatio, platform.window->h*currentMonitor->pixelRatio);
 
-            CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width*currentMonitor->pixelRatio;
-            CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height*currentMonitor->pixelRatio;
-            CORE.Window[activeWindowContext].currentFbo.width = CORE.Window[activeWindowContext].render.width;
-            CORE.Window[activeWindowContext].currentFbo.height = CORE.Window[activeWindowContext].render.height;
+            CORE.Window.render.width = CORE.Window.screen.width*currentMonitor->pixelRatio;
+            CORE.Window.render.height = CORE.Window.screen.height*currentMonitor->pixelRatio;
+            CORE.Window.currentFbo.width = CORE.Window.render.width;
+            CORE.Window.currentFbo.height = CORE.Window.render.height;
         #endif
-        platform.surfaceWidth = CORE.Window[activeWindowContext].currentFbo.width;
-        platform.surfaceHeight = CORE.Window[activeWindowContext].currentFbo.height;
+        platform.surfaceWidth = CORE.Window.currentFbo.width;
+        platform.surfaceHeight = CORE.Window.currentFbo.height;
 
         // in software mode we dont have the viewport so we need to reverse the highdpi changes
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI))
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
         {
             Vector2 scaleDpi = GetWindowScaleDPI();
             platform.surfaceWidth *= scaleDpi.x;
@@ -602,29 +602,29 @@ static void RGFW_cb_windowmaximizefunc(const RGFW_event *e)
 {
     if (e->common.win != platform.window) return;
 
-    FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);  // The window was maximized
+    FLAG_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);  // The window was maximized
 }
 static void RGFW_cb_windowminimizefunc(const RGFW_event *e)
 {
     if (e->common.win != platform.window) return;
 
-    FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED);  // The window was iconified
+    FLAG_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED);  // The window was iconified
 }
 static void RGFW_cb_windowrestorefunc(const RGFW_event *e)
 {
     if (e->common.win != platform.window) return;
 
     if (RGFW_window_isMaximized(platform.window))
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED); // The window was restored
+        FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED); // The window was restored
     if (RGFW_window_isMinimized(platform.window))
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED); // The window was restored
+        FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MINIMIZED); // The window was restored
 }
 static void RGFW_cb_windowmovefunc(const RGFW_event *e)
 {
     if (e->common.win != platform.window) return;
 
-    CORE.Window[activeWindowContext].position.x = platform.window->x;
-    CORE.Window[activeWindowContext].position.y = platform.window->y;
+    CORE.Window.position.x = platform.window->x;
+    CORE.Window.position.y = platform.window->y;
 }
 static void RGFW_cb_keycharfunc(const RGFW_event *e)
 {
@@ -772,22 +772,22 @@ bool InitGraphicsDevice(void);   // Initialize graphics device
 // Check if application should close
 bool WindowShouldClose(void)
 {
-    if (CORE.Window[activeWindowContext].shouldClose == false) CORE.Window[activeWindowContext].shouldClose = RGFW_window_shouldClose(platform.window);
-    if (CORE.Window[activeWindowContext].ready) return CORE.Window[activeWindowContext].shouldClose;
+    if (CORE.Window.shouldClose == false) CORE.Window.shouldClose = RGFW_window_shouldClose(platform.window);
+    if (CORE.Window.ready) return CORE.Window.shouldClose;
     return true;
 }
 
 // Toggle fullscreen mode
 void ToggleFullscreen(void)
 {
-    if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE))
+    if (!FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE))
     {
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE);
+        FLAG_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
         // Store previous window position (in case of exiting fullscreen)
         Vector2 currentPosition = GetWindowPosition();
-        CORE.Window[activeWindowContext].previousPosition.x = currentPosition.x;
-        CORE.Window[activeWindowContext].previousPosition.y = currentPosition.y;
-        CORE.Window[activeWindowContext].previousScreen = CORE.Window[activeWindowContext].screen;
+        CORE.Window.previousPosition.x = currentPosition.x;
+        CORE.Window.previousPosition.y = currentPosition.y;
+        CORE.Window.previousScreen = CORE.Window.screen;
 
         RGFW_monitor *currentMonitor = RGFW_window_getMonitor(platform.window);
         RGFW_monitor_scaleToWindow(currentMonitor, platform.window);
@@ -795,24 +795,24 @@ void ToggleFullscreen(void)
     }
     else
     {
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
 
         // Update the window position right away
-        CORE.Window[activeWindowContext].position = CORE.Window[activeWindowContext].previousPosition;
+        CORE.Window.position = CORE.Window.previousPosition;
         RGFW_window_setFullscreen(platform.window, 0);
-        RGFW_window_move(platform.window, CORE.Window[activeWindowContext].position.x, CORE.Window[activeWindowContext].position.y);
-        RGFW_window_resize(platform.window, CORE.Window[activeWindowContext].previousScreen.width, CORE.Window[activeWindowContext].previousScreen.height);
+        RGFW_window_move(platform.window, CORE.Window.position.x, CORE.Window.position.y);
+        RGFW_window_resize(platform.window, CORE.Window.previousScreen.width, CORE.Window.previousScreen.height);
     }
 
     // Try to enable GPU V-Sync, so frames are limited to screen refresh rate (60Hz -> 60 FPS)
     // NOTE: V-Sync can be enabled by graphic driver configuration
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_VSYNC_HINT)) RGFW_window_swapInterval_OpenGL(platform.window, 1);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_VSYNC_HINT)) RGFW_window_swapInterval_OpenGL(platform.window, 1);
 }
 
 // Toggle borderless windowed mode
 void ToggleBorderlessWindowed(void)
 {
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE))
     {
         ToggleFullscreen();
 
@@ -820,14 +820,14 @@ void ToggleBorderlessWindowed(void)
         return;
     }
 
-    if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE))
+    if (!FLAG_IS_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE))
     {
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE);
+        FLAG_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE);
 
         Vector2 currentPosition = GetWindowPosition();
-        CORE.Window[activeWindowContext].previousPosition.x = (int)currentPosition.x;
-        CORE.Window[activeWindowContext].previousPosition.y = (int)currentPosition.y;
-        CORE.Window[activeWindowContext].previousScreen = CORE.Window[activeWindowContext].screen;
+        CORE.Window.previousPosition.x = (int)currentPosition.x;
+        CORE.Window.previousPosition.y = (int)currentPosition.y;
+        CORE.Window.previousScreen = CORE.Window.screen;
 
         RGFW_monitor *currentMonitor = RGFW_window_getMonitor(platform.window);
         RGFW_window_setBorder(platform.window, 0);
@@ -836,13 +836,13 @@ void ToggleBorderlessWindowed(void)
     }
     else
     {
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE);
         RGFW_window_setBorder(platform.window, 1);
 
-        CORE.Window[activeWindowContext].position = CORE.Window[activeWindowContext].previousPosition;
+        CORE.Window.position = CORE.Window.previousPosition;
 
-        RGFW_window_resize(platform.window, CORE.Window[activeWindowContext].previousScreen.width, CORE.Window[activeWindowContext].previousScreen.height);
-        RGFW_window_move(platform.window, CORE.Window[activeWindowContext].position.x, CORE.Window[activeWindowContext].position.y);
+        RGFW_window_resize(platform.window, CORE.Window.previousScreen.width, CORE.Window.previousScreen.height);
+        RGFW_window_move(platform.window, CORE.Window.position.x, CORE.Window.position.y);
     }
 }
 
@@ -861,7 +861,7 @@ void MinimizeWindow(void)
 // Restore window from being minimized/maximized
 void RestoreWindow(void)
 {
-    if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED)) RGFW_window_focus(platform.window);
+    if (!FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED)) RGFW_window_focus(platform.window);
 
     RGFW_window_restore(platform.window);
 }
@@ -869,9 +869,9 @@ void RestoreWindow(void)
 // Set window configuration state using flags
 void SetWindowState(unsigned int flags)
 {
-    if (!CORE.Window[activeWindowContext].ready) TRACELOG(LOG_WARNING, "WINDOW: SetWindowState does nothing before window initialization, Use \"SetConfigFlags\" instead");
+    if (!CORE.Window.ready) TRACELOG(LOG_WARNING, "WINDOW: SetWindowState does nothing before window initialization, Use \"SetConfigFlags\" instead");
 
-    FLAG_SET(CORE.Window[activeWindowContext].flags, flags);
+    FLAG_SET(CORE.Window.flags, flags);
 
     if (FLAG_IS_SET(flags, FLAG_VSYNC_HINT))
     {
@@ -904,7 +904,7 @@ void SetWindowState(unsigned int flags)
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_UNFOCUSED))
     {
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED);
+        FLAG_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
         FLAG_CLEAR(platform.window->internal.flags, RGFW_windowFocusOnShow);
         RGFW_window_setFlags(platform.window, platform.window->internal.flags);
     }
@@ -914,7 +914,7 @@ void SetWindowState(unsigned int flags)
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_ALWAYS_RUN))
     {
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_ALWAYS_RUN);
+        FLAG_SET(CORE.Window.flags, FLAG_WINDOW_ALWAYS_RUN);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_TRANSPARENT))
     {
@@ -947,7 +947,7 @@ void SetWindowState(unsigned int flags)
 // Clear window configuration state flags
 void ClearWindowState(unsigned int flags)
 {
-    FLAG_CLEAR(CORE.Window[activeWindowContext].flags, flags);
+    FLAG_CLEAR(CORE.Window.flags, flags);
 
     if (FLAG_IS_SET(flags, FLAG_VSYNC_HINT))
     {
@@ -968,19 +968,19 @@ void ClearWindowState(unsigned int flags)
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_HIDDEN))
     {
-        if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED)) RGFW_window_focus(platform.window);
+        if (!FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED)) RGFW_window_focus(platform.window);
 
         RGFW_window_show(platform.window);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_MINIMIZED))
     {
-        if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED)) RGFW_window_focus(platform.window);
+        if (!FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED)) RGFW_window_focus(platform.window);
 
         RGFW_window_restore(platform.window);
     }
     if (FLAG_IS_SET(flags, FLAG_WINDOW_MAXIMIZED))
     {
-        if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED)) RGFW_window_focus(platform.window);
+        if (!FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED)) RGFW_window_focus(platform.window);
 
         RGFW_window_restore(platform.window);
     }
@@ -1063,7 +1063,7 @@ void SetWindowIcons(Image *images, int count)
 void SetWindowTitle(const char *title)
 {
     RGFW_window_setName(platform.window, (char *)title);
-    CORE.Window[activeWindowContext].title = title;
+    CORE.Window.title = title;
 }
 
 // Set window position on screen (windowed mode)
@@ -1082,56 +1082,56 @@ void SetWindowMonitor(int monitor)
 void SetWindowMinSize(int width, int height)
 {
     RGFW_window_setMinSize(platform.window, width, height);
-    CORE.Window[activeWindowContext].screenMin.width = width;
-    CORE.Window[activeWindowContext].screenMin.height = height;
+    CORE.Window.screenMin.width = width;
+    CORE.Window.screenMin.height = height;
 }
 
 // Set window maximum dimensions (FLAG_WINDOW_RESIZABLE)
 void SetWindowMaxSize(int width, int height)
 {
     RGFW_window_setMaxSize(platform.window, width, height);
-    CORE.Window[activeWindowContext].screenMax.width = width;
-    CORE.Window[activeWindowContext].screenMax.height = height;
+    CORE.Window.screenMax.width = width;
+    CORE.Window.screenMax.height = height;
 }
 
 // Set window dimensions
 void SetWindowSize(int width, int height)
 {
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
     {
-        CORE.Window[activeWindowContext].screen.width = width;
-        CORE.Window[activeWindowContext].screen.height = height;
+        CORE.Window.screen.width = width;
+        CORE.Window.screen.height = height;
 
         Vector2 scaleDpi = GetWindowScaleDPI();
 
         #if defined(__APPLE__)
             RGFW_monitor *currentMonitor = RGFW_window_getMonitor(platform.window);
-            CORE.Window[activeWindowContext].screenScale = MatrixScale(currentMonitor->pixelRatio, currentMonitor->pixelRatio, 1.0f);
+            CORE.Window.screenScale = MatrixScale(currentMonitor->pixelRatio, currentMonitor->pixelRatio, 1.0f);
 
-            CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width*currentMonitor->pixelRatio;
-            CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height*currentMonitor->pixelRatio;
-            CORE.Window[activeWindowContext].currentFbo.width = CORE.Window[activeWindowContext].render.width;
-            CORE.Window[activeWindowContext].currentFbo.height = CORE.Window[activeWindowContext].render.height;
+            CORE.Window.render.width = CORE.Window.screen.width*currentMonitor->pixelRatio;
+            CORE.Window.render.height = CORE.Window.screen.height*currentMonitor->pixelRatio;
+            CORE.Window.currentFbo.width = CORE.Window.render.width;
+            CORE.Window.currentFbo.height = CORE.Window.render.height;
         #else
             SetMouseScale(1.0f/scaleDpi.x, 1.0f/scaleDpi.y);
-            CORE.Window[activeWindowContext].screenScale = MatrixScale(scaleDpi.x, scaleDpi.y, 1.0f);
+            CORE.Window.screenScale = MatrixScale(scaleDpi.x, scaleDpi.y, 1.0f);
         #endif
 
-        CORE.Window[activeWindowContext].currentFbo.width = CORE.Window[activeWindowContext].render.width;
-        CORE.Window[activeWindowContext].currentFbo.height = CORE.Window[activeWindowContext].render.height;
+        CORE.Window.currentFbo.width = CORE.Window.render.width;
+        CORE.Window.currentFbo.height = CORE.Window.render.height;
     }
     else
     {
-        CORE.Window[activeWindowContext].screen.width = width;
-        CORE.Window[activeWindowContext].screen.height = height;
+        CORE.Window.screen.width = width;
+        CORE.Window.screen.height = height;
     }
 
-    if (!CORE.Window[activeWindowContext].usingFbo)
+    if (!CORE.Window.usingFbo)
     {
-        SetupViewport(CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height);
+        SetupViewport(CORE.Window.screen.width, CORE.Window.screen.height);
     }
 
-    RGFW_window_resize(platform.window, CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height);
+    RGFW_window_resize(platform.window, CORE.Window.screen.width, CORE.Window.screen.height);
 }
 
 // Set window opacity, value opacity is between 0.0 and 1.0
@@ -1414,7 +1414,7 @@ void EnableCursor(void)
     RGFW_window_captureRawMouse(platform.window, false);
 
     // Set cursor position in the middle
-    SetMousePosition(CORE.Window[activeWindowContext].screen.width/2, CORE.Window[activeWindowContext].screen.height/2);
+    SetMousePosition(CORE.Window.screen.width/2, CORE.Window.screen.height/2);
     ShowCursor();
 
     CORE.Input.Mouse.cursorLocked = true;
@@ -1601,8 +1601,8 @@ void PollInputEvents(void)
 
     // Poll input events for current platform
     //-----------------------------------------------------------------------------
-    CORE.Window[activeWindowContext].resizedLastFrame = false;
-    CORE.Window[activeWindowContext].shouldClose = false;
+    CORE.Window.resizedLastFrame = false;
+    CORE.Window.shouldClose = false;
     RGFW_window_setShouldClose(platform.window, false);
 
     CORE.Input.Mouse.previousPosition = CORE.Input.Mouse.currentPosition;
@@ -1616,7 +1616,7 @@ void PollInputEvents(void)
         CORE.Input.Mouse.previousPosition = CORE.Input.Mouse.currentPosition;
     }
 
-    if ((CORE.Window[activeWindowContext].eventWaiting) || (IsWindowState(FLAG_WINDOW_MINIMIZED) && !IsWindowState(FLAG_WINDOW_ALWAYS_RUN)))
+    if ((CORE.Window.eventWaiting) || (IsWindowState(FLAG_WINDOW_MINIMIZED) && !IsWindowState(FLAG_WINDOW_ALWAYS_RUN)))
     {
         CORE.Time.previous = GetTime();
     }
@@ -1713,23 +1713,23 @@ int InitPlatform(void)
     // Initialize RGFW internal global state, only required systems
     unsigned int flags = RGFW_windowCenter | RGFW_windowAllowDND;
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNDECORATED)) FLAG_SET(flags, RGFW_windowNoBorder);
-    if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE)) FLAG_SET(flags, RGFW_windowNoResize);
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_TRANSPARENT)) FLAG_SET(flags, RGFW_windowTransparent);
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN)) FLAG_SET(flags, RGFW_windowHide);
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED)) FLAG_SET(flags, RGFW_windowMaximize);
-    if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED)) FLAG_SET(flags, RGFW_windowFocusOnShow | RGFW_windowFocus);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNDECORATED)) FLAG_SET(flags, RGFW_windowNoBorder);
+    if (!FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE)) FLAG_SET(flags, RGFW_windowNoResize);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_TRANSPARENT)) FLAG_SET(flags, RGFW_windowTransparent);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIDDEN)) FLAG_SET(flags, RGFW_windowHide);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED)) FLAG_SET(flags, RGFW_windowMaximize);
+    if (!FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED)) FLAG_SET(flags, RGFW_windowFocusOnShow | RGFW_windowFocus);
 
-    if ((CORE.Window[activeWindowContext].screen.width == 0) || (CORE.Window[activeWindowContext].screen.height == 0))
+    if ((CORE.Window.screen.width == 0) || (CORE.Window.screen.height == 0))
     {
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE);
+        FLAG_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
     }
 
     // Check window creation flags
 
     // Init window in fullscreen mode if requested
     // NOTE: Keeping original screen size for toggle
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE))
     {
         FLAG_SET(flags, RGFW_windowFullscreen);
         int result = RGFW_init();
@@ -1748,39 +1748,39 @@ int InitPlatform(void)
         }
 
         // Default display resolution to that of the current mode
-        CORE.Window[activeWindowContext].display.width = monitor->mode.w;
-        CORE.Window[activeWindowContext].display.height = monitor->mode.h;
+        CORE.Window.display.width = monitor->mode.w;
+        CORE.Window.display.height = monitor->mode.h;
 
         // Check if user requested some screen size
-        if ((CORE.Window[activeWindowContext].screen.width == 0) || (CORE.Window[activeWindowContext].screen.height == 0))
+        if ((CORE.Window.screen.width == 0) || (CORE.Window.screen.height == 0))
         {
             // Set some default screen size in case user decides to exit fullscreen mode
-            CORE.Window[activeWindowContext].previousScreen.width = 800;
-            CORE.Window[activeWindowContext].previousScreen.height = 450;
-            CORE.Window[activeWindowContext].previousPosition.x = (CORE.Window[activeWindowContext].display.width - CORE.Window[activeWindowContext].previousScreen.width)/2;
-            CORE.Window[activeWindowContext].previousPosition.y = (CORE.Window[activeWindowContext].display.height - CORE.Window[activeWindowContext].previousScreen.height)/2;
+            CORE.Window.previousScreen.width = 800;
+            CORE.Window.previousScreen.height = 450;
+            CORE.Window.previousPosition.x = (CORE.Window.display.width - CORE.Window.previousScreen.width)/2;
+            CORE.Window.previousPosition.y = (CORE.Window.display.height - CORE.Window.previousScreen.height)/2;
 
             // Set screen width/height to the display width/height
-            if (CORE.Window[activeWindowContext].screen.width == 0) CORE.Window[activeWindowContext].screen.width = CORE.Window[activeWindowContext].display.width;
-            if (CORE.Window[activeWindowContext].screen.height == 0) CORE.Window[activeWindowContext].screen.height = CORE.Window[activeWindowContext].display.height;
+            if (CORE.Window.screen.width == 0) CORE.Window.screen.width = CORE.Window.display.width;
+            if (CORE.Window.screen.height == 0) CORE.Window.screen.height = CORE.Window.display.height;
         }
         else
         {
-            CORE.Window[activeWindowContext].previousScreen = CORE.Window[activeWindowContext].screen;
-            CORE.Window[activeWindowContext].screen = CORE.Window[activeWindowContext].display;
+            CORE.Window.previousScreen = CORE.Window.screen;
+            CORE.Window.screen = CORE.Window.display;
         }
     }
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE))
     {
         FLAG_SET(flags, RGFW_windowedFullscreen);
     }
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
     {
         #if !defined(__APPLE__)
-            CORE.Window[activeWindowContext].screen.width = CORE.Window[activeWindowContext].screen.width*GetWindowScaleDPI().x;
-            CORE.Window[activeWindowContext].screen.height = CORE.Window[activeWindowContext].screen.height*GetWindowScaleDPI().y;
+            CORE.Window.screen.width = CORE.Window.screen.width*GetWindowScaleDPI().x;
+            CORE.Window.screen.height = CORE.Window.screen.height*GetWindowScaleDPI().y;
         #endif
     }
 
@@ -1808,32 +1808,32 @@ int InitPlatform(void)
         hints->minor = 1;
         hints->renderer = RGFW_glSoftware;
     }
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_MSAA_4X_HINT)) hints->samples = 4;
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_MSAA_4X_HINT)) hints->samples = 4;
     RGFW_setGlobalHints_OpenGL(hints);
 
-    platform.window = RGFW_createWindow((CORE.Window[activeWindowContext].title != 0)? CORE.Window[activeWindowContext].title : " ", 0, 0, CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, flags | RGFW_windowOpenGL);
+    platform.window = RGFW_createWindow((CORE.Window.title != 0)? CORE.Window.title : " ", 0, 0, CORE.Window.screen.width, CORE.Window.screen.height, flags | RGFW_windowOpenGL);
 
 #ifndef PLATFORM_WEB_RGFW
     i32 screenSizeWidth;
     i32 screenSizeHeight;
     RGFW_window_getSize(platform.window, &screenSizeWidth, &screenSizeHeight);
-    CORE.Window[activeWindowContext].display.width = screenSizeWidth;
-    CORE.Window[activeWindowContext].display.height = screenSizeHeight;
+    CORE.Window.display.width = screenSizeWidth;
+    CORE.Window.display.height = screenSizeHeight;
 #else
-    CORE.Window[activeWindowContext].display.width = CORE.Window[activeWindowContext].screen.width;
-    CORE.Window[activeWindowContext].display.height = CORE.Window[activeWindowContext].screen.height;
+    CORE.Window.display.width = CORE.Window.screen.width;
+    CORE.Window.display.height = CORE.Window.screen.height;
 #endif
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_VSYNC_HINT)) RGFW_window_swapInterval_OpenGL(platform.window, 1);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_VSYNC_HINT)) RGFW_window_swapInterval_OpenGL(platform.window, 1);
 
     // Check surface and context activation
     if (platform.window != NULL)
     {
-        CORE.Window[activeWindowContext].ready = true;
+        CORE.Window.ready = true;
 
-        CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width;
-        CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height;
-        CORE.Window[activeWindowContext].currentFbo.width = CORE.Window[activeWindowContext].render.width;
-        CORE.Window[activeWindowContext].currentFbo.height = CORE.Window[activeWindowContext].render.height;
+        CORE.Window.render.width = CORE.Window.screen.width;
+        CORE.Window.render.height = CORE.Window.screen.height;
+        CORE.Window.currentFbo.width = CORE.Window.render.width;
+        CORE.Window.currentFbo.height = CORE.Window.render.height;
     }
     else
     {
@@ -1849,31 +1849,31 @@ int InitPlatform(void)
     //----------------------------------------------------------------------------
 
     // If everything work as expected, continue
-    CORE.Window[activeWindowContext].position.x = platform.window->x;
-    CORE.Window[activeWindowContext].position.y = platform.window->y;
-    CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width;
-    CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height;
-    CORE.Window[activeWindowContext].currentFbo.width = CORE.Window[activeWindowContext].render.width;
-    CORE.Window[activeWindowContext].currentFbo.height = CORE.Window[activeWindowContext].render.height;
+    CORE.Window.position.x = platform.window->x;
+    CORE.Window.position.y = platform.window->y;
+    CORE.Window.render.width = CORE.Window.screen.width;
+    CORE.Window.render.height = CORE.Window.screen.height;
+    CORE.Window.currentFbo.width = CORE.Window.render.width;
+    CORE.Window.currentFbo.height = CORE.Window.render.height;
 
     // adjust scale if using highdpi
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
     {
         Vector2 scaleDpi = GetWindowScaleDPI();
 
         #if defined(__APPLE__)
             RGFW_monitor *currentMonitor = RGFW_window_getMonitor(platform.window);
-            CORE.Window[activeWindowContext].screenScale = MatrixScale(currentMonitor->pixelRatio, currentMonitor->pixelRatio, 1.0f);
+            CORE.Window.screenScale = MatrixScale(currentMonitor->pixelRatio, currentMonitor->pixelRatio, 1.0f);
 
-            CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width*currentMonitor->pixelRatio;
-            CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height*currentMonitor->pixelRatio;
-            CORE.Window[activeWindowContext].currentFbo.width = CORE.Window[activeWindowContext].render.width;
-            CORE.Window[activeWindowContext].currentFbo.height = CORE.Window[activeWindowContext].render.height;
+            CORE.Window.render.width = CORE.Window.screen.width*currentMonitor->pixelRatio;
+            CORE.Window.render.height = CORE.Window.screen.height*currentMonitor->pixelRatio;
+            CORE.Window.currentFbo.width = CORE.Window.render.width;
+            CORE.Window.currentFbo.height = CORE.Window.render.height;
         #else
             SetMouseScale(1.0f/scaleDpi.x, 1.0f/scaleDpi.y);
-            CORE.Window[activeWindowContext].screenScale = MatrixScale(scaleDpi.x, scaleDpi.y, 1.0f);
-            CORE.Window[activeWindowContext].screen.width /= scaleDpi.x;
-            CORE.Window[activeWindowContext].screen.height /= scaleDpi.y;
+            CORE.Window.screenScale = MatrixScale(scaleDpi.x, scaleDpi.y, 1.0f);
+            CORE.Window.screen.width /= scaleDpi.x;
+            CORE.Window.screen.height /= scaleDpi.y;
         #endif
     }
 
@@ -1881,16 +1881,16 @@ int InitPlatform(void)
         // apple always scales for retina
         #if defined(__APPLE__)
             RGFW_monitor *currentMonitor = RGFW_window_getMonitor(platform.window);
-            CORE.Window[activeWindowContext].screenScale = MatrixScale(currentMonitor->pixelRatio, currentMonitor->pixelRatio, 1.0f);
+            CORE.Window.screenScale = MatrixScale(currentMonitor->pixelRatio, currentMonitor->pixelRatio, 1.0f);
 
-            CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width*currentMonitor->pixelRatio;
-            CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height*currentMonitor->pixelRatio;
-            CORE.Window[activeWindowContext].currentFbo.width = CORE.Window[activeWindowContext].render.width;
-            CORE.Window[activeWindowContext].currentFbo.height = CORE.Window[activeWindowContext].render.height;
+            CORE.Window.render.width = CORE.Window.screen.width*currentMonitor->pixelRatio;
+            CORE.Window.render.height = CORE.Window.screen.height*currentMonitor->pixelRatio;
+            CORE.Window.currentFbo.width = CORE.Window.render.width;
+            CORE.Window.currentFbo.height = CORE.Window.render.height;
         #endif
 
-        platform.surfaceWidth = CORE.Window[activeWindowContext].currentFbo.width;
-        platform.surfaceHeight = CORE.Window[activeWindowContext].currentFbo.height;
+        platform.surfaceWidth = CORE.Window.currentFbo.width;
+        platform.surfaceHeight = CORE.Window.currentFbo.height;
         platform.surfacePixels = RL_CALLOC(platform.surfaceWidth*platform.surfaceHeight*4, 1);
 
         platform.surface = RGFW_window_createSurface(platform.window, platform.surfacePixels, platform.surfaceWidth, platform.surfaceHeight, RGFW_formatBGRA8);
@@ -1924,11 +1924,11 @@ int InitPlatform(void)
     RGFW_setEventCallback(RGFW_keyReleased, (RGFW_genericFunc)RGFW_cb_keyfunc);
 
     TRACELOG(LOG_INFO, "DISPLAY: Device initialized successfully %s",
-        FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI)? "(HighDPI)" : "");
-    TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window[activeWindowContext].display.width, CORE.Window[activeWindowContext].display.height);
-    TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height);
-    TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
-    TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window[activeWindowContext].renderOffset.x, CORE.Window[activeWindowContext].renderOffset.y);
+        FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI)? "(HighDPI)" : "");
+    TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window.display.width, CORE.Window.display.height);
+    TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window.screen.width, CORE.Window.screen.height);
+    TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window.render.width, CORE.Window.render.height);
+    TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window.renderOffset.x, CORE.Window.renderOffset.y);
 
     // Load OpenGL extensions
     // NOTE: GL procedures address loader is required to load extensions
@@ -2059,7 +2059,7 @@ void RemapMouseToTouch(int touchAction)
         if (touchAction == 2 /*|| realTouch*/) gestureEvent.position[0] = CORE.Input.Touch.position[0];
         else gestureEvent.position[0] = GetMousePosition();
 
-        // Normalize gestureEvent.position[0] for CORE.Window[activeWindowContext].screen.width and CORE.Window[activeWindowContext].screen.height
+        // Normalize gestureEvent.position[0] for CORE.Window.screen.width and CORE.Window.screen.height
         gestureEvent.position[0].x /= (float)GetScreenWidth();
         gestureEvent.position[0].y /= (float)GetScreenHeight();
 

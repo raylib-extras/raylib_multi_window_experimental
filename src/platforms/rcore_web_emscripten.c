@@ -273,21 +273,21 @@ void ToggleFullscreen(void)
     if (emscripten_get_fullscreen_status(&status) != EMSCRIPTEN_RESULT_SUCCESS) return;
     if (status.isFullscreen && (strcmp(status.id, platform.canvasId + 1) != 0)) return;
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE))
     {
         if (emscripten_exit_fullscreen() == EMSCRIPTEN_RESULT_SUCCESS)
         {
-            FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE | FLAG_BORDERLESS_WINDOWED_MODE);
+            FLAG_CLEAR(CORE.Window.flags, FLAG_FULLSCREEN_MODE | FLAG_BORDERLESS_WINDOWED_MODE);
         }
     }
     else
     {
-        unsigned int previousFlags = CORE.Window[activeWindowContext].flags;
-        if ((previousFlags & (FLAG_FULLSCREEN_MODE | FLAG_BORDERLESS_WINDOWED_MODE)) == 0) CORE.Window[activeWindowContext].previousScreen = CORE.Window[activeWindowContext].screen;
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE);
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE);
+        unsigned int previousFlags = CORE.Window.flags;
+        if ((previousFlags & (FLAG_FULLSCREEN_MODE | FLAG_BORDERLESS_WINDOWED_MODE)) == 0) CORE.Window.previousScreen = CORE.Window.screen;
+        FLAG_CLEAR(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE);
+        FLAG_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
 
-        if (status.isFullscreen) SetWindowSize(CORE.Window[activeWindowContext].previousScreen.width, CORE.Window[activeWindowContext].previousScreen.height);
+        if (status.isFullscreen) SetWindowSize(CORE.Window.previousScreen.width, CORE.Window.previousScreen.height);
         else
         {
             // Replace any request that is still waiting for a user input event
@@ -301,7 +301,7 @@ void ToggleFullscreen(void)
             EMSCRIPTEN_RESULT result = emscripten_request_fullscreen_strategy(platform.canvasId, true, &strategy);
             if ((result != EMSCRIPTEN_RESULT_SUCCESS) && (result != EMSCRIPTEN_RESULT_DEFERRED))
             {
-                CORE.Window[activeWindowContext].flags = previousFlags & ~(FLAG_FULLSCREEN_MODE | FLAG_BORDERLESS_WINDOWED_MODE);
+                CORE.Window.flags = previousFlags & ~(FLAG_FULLSCREEN_MODE | FLAG_BORDERLESS_WINDOWED_MODE);
                 TRACELOG(LOG_WARNING, "WINDOW: Failed to enter fullscreen");
             }
         }
@@ -315,19 +315,19 @@ void ToggleBorderlessWindowed(void)
     if (emscripten_get_fullscreen_status(&status) != EMSCRIPTEN_RESULT_SUCCESS) return;
     if (status.isFullscreen && (strcmp(status.id, platform.canvasId + 1) != 0)) return;
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE))
     {
         if (emscripten_exit_fullscreen() == EMSCRIPTEN_RESULT_SUCCESS)
         {
-            FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE | FLAG_BORDERLESS_WINDOWED_MODE);
+            FLAG_CLEAR(CORE.Window.flags, FLAG_FULLSCREEN_MODE | FLAG_BORDERLESS_WINDOWED_MODE);
         }
     }
     else
     {
-        unsigned int previousFlags = CORE.Window[activeWindowContext].flags;
-        if ((previousFlags & (FLAG_FULLSCREEN_MODE | FLAG_BORDERLESS_WINDOWED_MODE)) == 0) CORE.Window[activeWindowContext].previousScreen = CORE.Window[activeWindowContext].screen;
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE);
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE);
+        unsigned int previousFlags = CORE.Window.flags;
+        if ((previousFlags & (FLAG_FULLSCREEN_MODE | FLAG_BORDERLESS_WINDOWED_MODE)) == 0) CORE.Window.previousScreen = CORE.Window.screen;
+        FLAG_CLEAR(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
+        FLAG_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE);
 
         if (status.isFullscreen) EmscriptenCanvasResizedCallback(EMSCRIPTEN_EVENT_CANVASRESIZED, NULL, NULL);
         else
@@ -343,7 +343,7 @@ void ToggleBorderlessWindowed(void)
             EMSCRIPTEN_RESULT result = emscripten_request_fullscreen_strategy(platform.canvasId, true, &strategy);
             if ((result != EMSCRIPTEN_RESULT_SUCCESS) && (result != EMSCRIPTEN_RESULT_DEFERRED))
             {
-                CORE.Window[activeWindowContext].flags = previousFlags & ~(FLAG_FULLSCREEN_MODE | FLAG_BORDERLESS_WINDOWED_MODE);
+                CORE.Window.flags = previousFlags & ~(FLAG_FULLSCREEN_MODE | FLAG_BORDERLESS_WINDOWED_MODE);
                 TRACELOG(LOG_WARNING, "WINDOW: Failed to enter fullscreen");
             }
         }
@@ -353,9 +353,9 @@ void ToggleBorderlessWindowed(void)
 // Set window state: maximized, if resizable
 void MaximizeWindow(void)
 {
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE) && !FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE) && !FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED))
     {
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);
+        FLAG_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);
     }
 }
 
@@ -368,16 +368,16 @@ void MinimizeWindow(void)
 // Restore window from being minimized/maximized
 void RestoreWindow(void)
 {
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE) && FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE) && FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED))
     {
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);
     }
 }
 
 // Set window configuration state using flags
 void SetWindowState(unsigned int flags)
 {
-    if (!CORE.Window[activeWindowContext].ready) TRACELOG(LOG_WARNING, "WINDOW: SetWindowState does nothing before window initialization, Use \"SetConfigFlags\" instead");
+    if (!CORE.Window.ready) TRACELOG(LOG_WARNING, "WINDOW: SetWindowState does nothing before window initialization, Use \"SetConfigFlags\" instead");
 
     // Check previous state and requested state to apply required changes
     // NOTE: In most cases the functions already change the flags internally
@@ -390,22 +390,22 @@ void SetWindowState(unsigned int flags)
 
     // State change: FLAG_BORDERLESS_WINDOWED_MODE
     if (FLAG_IS_SET(flags, FLAG_BORDERLESS_WINDOWED_MODE) &&
-        !FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE))
+        !FLAG_IS_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE))
     {
         ToggleBorderlessWindowed();
     }
 
     // State change: FLAG_FULLSCREEN_MODE
     if (FLAG_IS_SET(flags, FLAG_FULLSCREEN_MODE) &&
-        !FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE))
+        !FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE))
     {
         ToggleFullscreen();
     }
 
     // State change: FLAG_WINDOW_RESIZABLE
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE) != FLAG_IS_SET(flags, FLAG_WINDOW_RESIZABLE)) && FLAG_IS_SET(flags, FLAG_WINDOW_RESIZABLE))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE) != FLAG_IS_SET(flags, FLAG_WINDOW_RESIZABLE)) && FLAG_IS_SET(flags, FLAG_WINDOW_RESIZABLE))
     {
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE);
+        FLAG_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE);
     }
 
     // State change: FLAG_WINDOW_UNDECORATED
@@ -427,11 +427,11 @@ void SetWindowState(unsigned int flags)
     }
 
     // State change: FLAG_WINDOW_MAXIMIZED
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED) != FLAG_IS_SET(flags, FLAG_WINDOW_MAXIMIZED)) && FLAG_IS_SET(flags, FLAG_WINDOW_MAXIMIZED))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED) != FLAG_IS_SET(flags, FLAG_WINDOW_MAXIMIZED)) && FLAG_IS_SET(flags, FLAG_WINDOW_MAXIMIZED))
     {
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE))
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE))
         {
-            FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);
+            FLAG_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);
         }
     }
 
@@ -501,22 +501,22 @@ void ClearWindowState(unsigned int flags)
 
     // State change: FLAG_BORDERLESS_WINDOWED_MODE
     if (FLAG_IS_SET(flags, FLAG_BORDERLESS_WINDOWED_MODE) &&
-        FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE))
+        FLAG_IS_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE))
     {
         ToggleBorderlessWindowed();
     }
 
     // State change: FLAG_FULLSCREEN_MODE
     if (FLAG_IS_SET(flags, FLAG_FULLSCREEN_MODE) &&
-        FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE))
+        FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE))
     {
         ToggleFullscreen();
     }
 
     // State change: FLAG_WINDOW_RESIZABLE
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE) && FLAG_IS_SET(flags, FLAG_WINDOW_RESIZABLE))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE) && FLAG_IS_SET(flags, FLAG_WINDOW_RESIZABLE))
     {
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_RESIZABLE);
     }
 
     // State change: FLAG_WINDOW_HIDDEN
@@ -532,11 +532,11 @@ void ClearWindowState(unsigned int flags)
     }
 
     // State change: FLAG_WINDOW_MAXIMIZED
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED) && FLAG_IS_SET(flags, FLAG_WINDOW_MAXIMIZED))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED) && FLAG_IS_SET(flags, FLAG_WINDOW_MAXIMIZED))
     {
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE))
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE))
         {
-            FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);
+            FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);
         }
     }
 
@@ -613,7 +613,7 @@ void SetWindowIcons(Image *images, int count)
 // Set title for window
 void SetWindowTitle(const char *title)
 {
-    CORE.Window[activeWindowContext].title = title;
+    CORE.Window.title = title;
     emscripten_set_window_title(title);
 }
 
@@ -632,44 +632,44 @@ void SetWindowMonitor(int monitor)
 // Set window minimum dimensions (FLAG_WINDOW_RESIZABLE)
 void SetWindowMinSize(int width, int height)
 {
-    CORE.Window[activeWindowContext].screenMin.width = width;
-    CORE.Window[activeWindowContext].screenMin.height = height;
+    CORE.Window.screenMin.width = width;
+    CORE.Window.screenMin.height = height;
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE) != 0) SetWindowSize(CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE) != 0) SetWindowSize(CORE.Window.screen.width, CORE.Window.screen.height);
 }
 
 // Set window maximum dimensions (FLAG_WINDOW_RESIZABLE)
 void SetWindowMaxSize(int width, int height)
 {
-    CORE.Window[activeWindowContext].screenMax.width = width;
-    CORE.Window[activeWindowContext].screenMax.height = height;
+    CORE.Window.screenMax.width = width;
+    CORE.Window.screenMax.height = height;
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE) != 0) SetWindowSize(CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE) != 0) SetWindowSize(CORE.Window.screen.width, CORE.Window.screen.height);
 }
 
 // Set window dimensions
 void SetWindowSize(int width, int height)
 {
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE) &&
-        ((CORE.Window[activeWindowContext].flags & (FLAG_FULLSCREEN_MODE | FLAG_BORDERLESS_WINDOWED_MODE)) == 0))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE) &&
+        ((CORE.Window.flags & (FLAG_FULLSCREEN_MODE | FLAG_BORDERLESS_WINDOWED_MODE)) == 0))
     {
-        if (width < (int)CORE.Window[activeWindowContext].screenMin.width) width = CORE.Window[activeWindowContext].screenMin.width;
-        else if ((width > (int)CORE.Window[activeWindowContext].screenMax.width) && (CORE.Window[activeWindowContext].screenMax.width > 0)) width = CORE.Window[activeWindowContext].screenMax.width;
+        if (width < (int)CORE.Window.screenMin.width) width = CORE.Window.screenMin.width;
+        else if ((width > (int)CORE.Window.screenMax.width) && (CORE.Window.screenMax.width > 0)) width = CORE.Window.screenMax.width;
 
-        if (height < (int)CORE.Window[activeWindowContext].screenMin.height) height = CORE.Window[activeWindowContext].screenMin.height;
-        else if ((height > (int)CORE.Window[activeWindowContext].screenMax.height) && (CORE.Window[activeWindowContext].screenMax.height > 0)) height = CORE.Window[activeWindowContext].screenMax.height;
+        if (height < (int)CORE.Window.screenMin.height) height = CORE.Window.screenMin.height;
+        else if ((height > (int)CORE.Window.screenMax.height) && (CORE.Window.screenMax.height > 0)) height = CORE.Window.screenMax.height;
     }
 
-    const bool screenResized = (CORE.Window[activeWindowContext].screen.width != (unsigned int)width) ||
-        (CORE.Window[activeWindowContext].screen.height != (unsigned int)height);
+    const bool screenResized = (CORE.Window.screen.width != (unsigned int)width) ||
+        (CORE.Window.screen.height != (unsigned int)height);
 
     // Keep the requested logical size; round only the framebuffer dimensions
     Vector2 scaleDpi = { 1.0f, 1.0f };
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI)) scaleDpi = GetWindowScaleDPI();
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI)) scaleDpi = GetWindowScaleDPI();
     const unsigned int renderWidth = (unsigned int)roundf((float)width*scaleDpi.x);
     const unsigned int renderHeight = (unsigned int)roundf((float)height*scaleDpi.y);
-    const bool renderResized = (CORE.Window[activeWindowContext].render.width != renderWidth) ||
-        (CORE.Window[activeWindowContext].render.height != renderHeight);
+    const bool renderResized = (CORE.Window.render.width != renderWidth) ||
+        (CORE.Window.render.height != renderHeight);
 
 #if defined(GRAPHICS_API_OPENGL_SOFTWARE)
     if (renderResized)
@@ -688,16 +688,16 @@ void SetWindowSize(int width, int height)
     // CSS controls the displayed size independently of the framebuffer resolution
     if (canvasResized) emscripten_set_canvas_element_size(platform.canvasId, renderWidth, renderHeight);
 
-    CORE.Window[activeWindowContext].screen.width = width;
-    CORE.Window[activeWindowContext].screen.height = height;
+    CORE.Window.screen.width = width;
+    CORE.Window.screen.height = height;
 
     if (renderResized || canvasResized)
     {
         SetupViewport(renderWidth, renderHeight);
-        CORE.Window[activeWindowContext].currentFbo = CORE.Window[activeWindowContext].render;
+        CORE.Window.currentFbo = CORE.Window.render;
     }
-    if (screenResized || renderResized || canvasResized) CORE.Window[activeWindowContext].resizedLastFrame = true;
-    CORE.Window[activeWindowContext].screenScale = MatrixScale(scaleDpi.x, scaleDpi.y, 1.0f);
+    if (screenResized || renderResized || canvasResized) CORE.Window.resizedLastFrame = true;
+    CORE.Window.screenScale = MatrixScale(scaleDpi.x, scaleDpi.y, 1.0f);
 }
 
 // Set window opacity, value opacity is between 0.0 and 1.0
@@ -976,7 +976,7 @@ void EnableCursor(void)
     emscripten_exit_pointerlock();
 
     // Set cursor position in the middle
-    SetMousePosition(CORE.Window[activeWindowContext].screen.width/2, CORE.Window[activeWindowContext].screen.height/2);
+    SetMousePosition(CORE.Window.screen.width/2, CORE.Window.screen.height/2);
 
     // NOTE: CORE.Input.Mouse.cursorLocked handled by EmscriptenPointerlockCallback()
 }
@@ -987,7 +987,7 @@ void DisableCursor(void)
     emscripten_request_pointerlock(platform.canvasId, 1);
 
     // Set cursor position in the middle
-    SetMousePosition(CORE.Window[activeWindowContext].screen.width/2, CORE.Window[activeWindowContext].screen.height/2);
+    SetMousePosition(CORE.Window.screen.width/2, CORE.Window.screen.height/2);
 
     // NOTE: CORE.Input.Mouse.cursorLocked handled by EmscriptenPointerlockCallback()
 }
@@ -997,7 +997,7 @@ void SwapScreenBuffer(void)
 {
 #if defined(GRAPHICS_API_OPENGL_SOFTWARE)
     // Update framebuffer
-    rlCopyFramebuffer(0, 0, CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, platform.pixels);
+    rlCopyFramebuffer(0, 0, CORE.Window.render.width, CORE.Window.render.height, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, platform.pixels);
 
     // Copy framebuffer data into canvas
     EM_ASM({
@@ -1019,7 +1019,7 @@ void SwapScreenBuffer(void)
         Module.__img.data.set(src);
         ctx.putImageData(Module.__img, 0, 0);
 
-    }, CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height, platform.pixels);
+    }, CORE.Window.render.width, CORE.Window.render.height, platform.pixels);
 #endif
 }
 
@@ -1225,7 +1225,7 @@ void PollInputEvents(void)
         }
     }
 
-    CORE.Window[activeWindowContext].resizedLastFrame = false;
+    CORE.Window.resizedLastFrame = false;
 }
 
 //----------------------------------------------------------------------------------
@@ -1237,19 +1237,19 @@ int InitPlatform(void)
 {
     SetCanvasIdJs(platform.canvasId, 64); // Get the current canvas id
 
-    CORE.Window[activeWindowContext].render = CORE.Window[activeWindowContext].screen;
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI))
+    CORE.Window.render = CORE.Window.screen;
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
     {
         Vector2 scaleDpi = GetWindowScaleDPI();
-        CORE.Window[activeWindowContext].render.width = (int)roundf(CORE.Window[activeWindowContext].screen.width*scaleDpi.x);
-        CORE.Window[activeWindowContext].render.height = (int)roundf(CORE.Window[activeWindowContext].screen.height*scaleDpi.y);
-        CORE.Window[activeWindowContext].screenScale = MatrixScale(scaleDpi.x, scaleDpi.y, 1.0f);
+        CORE.Window.render.width = (int)roundf(CORE.Window.screen.width*scaleDpi.x);
+        CORE.Window.render.height = (int)roundf(CORE.Window.screen.height*scaleDpi.y);
+        CORE.Window.screenScale = MatrixScale(scaleDpi.x, scaleDpi.y, 1.0f);
     }
-    CORE.Window[activeWindowContext].currentFbo = CORE.Window[activeWindowContext].render;
+    CORE.Window.currentFbo = CORE.Window.render;
 
     // Initialize graphic device: display/window and graphic context
     //----------------------------------------------------------------------------
-    emscripten_set_canvas_element_size(platform.canvasId, CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
+    emscripten_set_canvas_element_size(platform.canvasId, CORE.Window.render.width, CORE.Window.render.height);
     EmscriptenWebGLContextAttributes attribs = { 0 };
     emscripten_webgl_init_context_attributes(&attribs);
     attribs.alpha = EM_TRUE;
@@ -1259,24 +1259,24 @@ int InitPlatform(void)
 
     // Check window creation flags
     // Disable FLAG_WINDOW_MINIMIZED, not supported
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED)) FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED)) FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MINIMIZED);
 
     // Disable FLAG_WINDOW_MAXIMIZED, not supported
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED)) FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED)) FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);
 
     // Disable FLAG_WINDOW_TOPMOST, not supported
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_TOPMOST)) FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_TOPMOST);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_TOPMOST)) FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_TOPMOST);
 
     // NOTE: Some other flags are not supported on HTML5
 
     // Request MSAA (usually x4 on WebGL 1.0)
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_MSAA_4X_HINT)) attribs.antialias = EM_TRUE;
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_MSAA_4X_HINT)) attribs.antialias = EM_TRUE;
 
     // Check selection OpenGL version
     if (rlGetVersion() == RL_OPENGL_SOFTWARE)
     {
         // Avoid creating a WebGL canvas, create 2d canvas for software rendering
-        platform.pixels = (unsigned int *)RL_CALLOC((size_t)CORE.Window[activeWindowContext].render.width*CORE.Window[activeWindowContext].render.height, sizeof(unsigned int));
+        platform.pixels = (unsigned int *)RL_CALLOC((size_t)CORE.Window.render.width*CORE.Window.render.height, sizeof(unsigned int));
     }
     else if (rlGetVersion() == RL_OPENGL_ES_20) // Request OpenGL ES 2.0 context --> WebGL 1.0
     {
@@ -1302,23 +1302,23 @@ int InitPlatform(void)
     }
 
     // NOTE: Getting video modes is not implemented in emscripten GLFW3 version
-    CORE.Window[activeWindowContext].display.width = CORE.Window[activeWindowContext].screen.width;
-    CORE.Window[activeWindowContext].display.height = CORE.Window[activeWindowContext].screen.height;
+    CORE.Window.display.width = CORE.Window.screen.width;
+    CORE.Window.display.height = CORE.Window.screen.height;
 
     // Set default window title
-    emscripten_set_window_title((CORE.Window[activeWindowContext].title != 0)? CORE.Window[activeWindowContext].title : " ");
+    emscripten_set_window_title((CORE.Window.title != 0)? CORE.Window.title : " ");
 
     // Check context activation
     if ((platform.glContext != 0) || (platform.pixels != NULL))
     {
-        CORE.Window[activeWindowContext].ready = true;
+        CORE.Window.ready = true;
 
         TRACELOG(LOG_INFO, "DISPLAY: Device initialized successfully %s",
-            FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI)? "(HighDPI)" : "");
-        TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window[activeWindowContext].display.width, CORE.Window[activeWindowContext].display.height);
-        TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height);
-        TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
-        TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window[activeWindowContext].renderOffset.x, CORE.Window[activeWindowContext].renderOffset.y);
+            FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI)? "(HighDPI)" : "");
+        TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window.display.width, CORE.Window.display.height);
+        TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window.screen.width, CORE.Window.screen.height);
+        TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window.render.width, CORE.Window.render.height);
+        TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window.renderOffset.x, CORE.Window.renderOffset.y);
     }
     else
     {
@@ -1414,7 +1414,7 @@ static void *WebGLGetProcAddress(const char *procName)
 static EM_BOOL EmscriptenResizeCallback(int eventType, const EmscriptenUiEvent *event, void *userData)
 {
     // Only the borderless canvas follows the browser screen size
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE))
     {
         EmscriptenFullscreenChangeEvent status = { 0 };
         if ((emscripten_get_fullscreen_status(&status) == EMSCRIPTEN_RESULT_SUCCESS) &&
@@ -1423,11 +1423,11 @@ static EM_BOOL EmscriptenResizeCallback(int eventType, const EmscriptenUiEvent *
     }
 
     // Update framebuffer density when browser zoom changes DPR
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
     {
         Vector2 scaleDpi = GetWindowScaleDPI();
-        if ((scaleDpi.x != CORE.Window[activeWindowContext].screenScale.m0) || (scaleDpi.y != CORE.Window[activeWindowContext].screenScale.m5))
-            SetWindowSize(CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height);
+        if ((scaleDpi.x != CORE.Window.screenScale.m0) || (scaleDpi.y != CORE.Window.screenScale.m5))
+            SetWindowSize(CORE.Window.screen.width, CORE.Window.screen.height);
     }
 
     return 0;
@@ -1436,15 +1436,15 @@ static EM_BOOL EmscriptenResizeCallback(int eventType, const EmscriptenUiEvent *
 // Emscripten: Apply logical sizes after the fullscreen strategy changes or restores the canvas
 static EM_BOOL EmscriptenCanvasResizedCallback(int eventType, const void *reserved, void *userData)
 {
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE))
     {
         int width = EM_ASM_INT( return screen.width; );
         int height = EM_ASM_INT( return screen.height; );
         SetWindowSize(width, height);
     }
     // Called after Emscripten restores the old framebuffer and CSS; apply the current DPI to the saved logical size
-    else if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE))
-        SetWindowSize(CORE.Window[activeWindowContext].previousScreen.width, CORE.Window[activeWindowContext].previousScreen.height);
+    else if (!FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE))
+        SetWindowSize(CORE.Window.previousScreen.width, CORE.Window.previousScreen.height);
 
     return 0;
 }
@@ -1458,13 +1458,13 @@ static EM_BOOL EmscriptenFocusCallback(int eventType, const EmscriptenFocusEvent
     {
         case EMSCRIPTEN_EVENT_BLUR:
         {
-            FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED);
+            FLAG_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
             memset(CORE.Input.Keyboard.currentKeyState, 0, sizeof(CORE.Input.Keyboard.currentKeyState));
             memset(CORE.Input.Mouse.currentButtonState, 0, sizeof(CORE.Input.Mouse.currentButtonState));
             memset(CORE.Input.Touch.currentTouchState, 0, sizeof(CORE.Input.Touch.currentTouchState));
             CORE.Input.Touch.pointCount = 0;
         } break;
-        case EMSCRIPTEN_EVENT_FOCUS: FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED); break;
+        case EMSCRIPTEN_EVENT_FOCUS: FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED); break;
         default: consumed = 0; break;
     }
 
@@ -1474,8 +1474,8 @@ static EM_BOOL EmscriptenFocusCallback(int eventType, const EmscriptenFocusEvent
 // Emscripten: Called on visibility change events
 static EM_BOOL EmscriptenVisibilityChangeCallback(int eventType, const EmscriptenVisibilityChangeEvent *visibilityChangeEvent, void *userData)
 {
-    if (visibilityChangeEvent->hidden) FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN); // The window was hidden
-    else FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN); // The window was restored
+    if (visibilityChangeEvent->hidden) FLAG_SET(CORE.Window.flags, FLAG_WINDOW_HIDDEN); // The window was hidden
+    else FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_HIDDEN); // The window was restored
 
     return 1; // The event was consumed by the callback handler
 }
@@ -1487,8 +1487,8 @@ static EM_BOOL EmscriptenFullscreenChangeCallback(int eventType, const Emscripte
 
     if (!event->isFullscreen)
     {
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE);
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE);
     }
 
     // Fullscreen transitions can drop keyup events
@@ -1505,24 +1505,24 @@ static void WindowDropCallback(GLFWwindow *window, int count, const char **paths
     if (count > 0)
     {
         // In case previous dropped filepaths have not been freed, free them
-        if (CORE.Window[activeWindowContext].dropFileCount > 0)
+        if (CORE.Window.dropFileCount > 0)
         {
-            for (unsigned int i = 0; i < CORE.Window[activeWindowContext].dropFileCount; i++) RL_FREE(CORE.Window[activeWindowContext].dropFilepaths[i]);
+            for (unsigned int i = 0; i < CORE.Window.dropFileCount; i++) RL_FREE(CORE.Window.dropFilepaths[i]);
 
-            RL_FREE(CORE.Window[activeWindowContext].dropFilepaths);
+            RL_FREE(CORE.Window.dropFilepaths);
 
-            CORE.Window[activeWindowContext].dropFileCount = 0;
-            CORE.Window[activeWindowContext].dropFilepaths = NULL;
+            CORE.Window.dropFileCount = 0;
+            CORE.Window.dropFilepaths = NULL;
         }
 
         // WARNING: Paths are freed by GLFW when the callback returns, an internal copy should be kept
-        CORE.Window[activeWindowContext].dropFileCount = count;
-        CORE.Window[activeWindowContext].dropFilepaths = (char **)RL_CALLOC(CORE.Window[activeWindowContext].dropFileCount, sizeof(char *));
+        CORE.Window.dropFileCount = count;
+        CORE.Window.dropFilepaths = (char **)RL_CALLOC(CORE.Window.dropFileCount, sizeof(char *));
 
-        for (unsigned int i = 0; i < CORE.Window[activeWindowContext].dropFileCount; i++)
+        for (unsigned int i = 0; i < CORE.Window.dropFileCount; i++)
         {
-            CORE.Window[activeWindowContext].dropFilepaths[i] = (char *)RL_CALLOC(MAX_FILEPATH_LENGTH, sizeof(char));
-            snprintf(CORE.Window[activeWindowContext].dropFilepaths[i], MAX_FILEPATH_LENGTH, "%s", paths[i]);
+            CORE.Window.dropFilepaths[i] = (char *)RL_CALLOC(MAX_FILEPATH_LENGTH, sizeof(char));
+            snprintf(CORE.Window.dropFilepaths[i], MAX_FILEPATH_LENGTH, "%s", paths[i]);
         }
     }
 }
@@ -1569,7 +1569,7 @@ static EM_BOOL EmscriptenKeyboardCallback(int eventType, const EmscriptenKeyboar
                 if (keyboardEvent->repeat) CORE.Input.Keyboard.keyRepeatInFrame[key] = 1;
 
                 // Check the exit key to set close window
-                if ((key == CORE.Input.Keyboard.exitKey) && !keyboardEvent->repeat) CORE.Window[activeWindowContext].shouldClose = true;
+                if ((key == CORE.Input.Keyboard.exitKey) && !keyboardEvent->repeat) CORE.Window.shouldClose = true;
             }
 
             // Allow printable keydown events so the browser can emit the keypress event used to collect characters
@@ -1655,7 +1655,7 @@ static EM_BOOL EmscriptenMouseCallback(int eventType, const EmscriptenMouseEvent
     // Register touch points position, only one point registered
     gestureEvent.position[0] = GetMousePosition();
 
-    // Normalize gestureEvent.position[0] for CORE.Window[activeWindowContext].screen.width and CORE.Window[activeWindowContext].screen.height
+    // Normalize gestureEvent.position[0] for CORE.Window.screen.width and CORE.Window.screen.height
     gestureEvent.position[0].x /= (float)GetScreenWidth();
     gestureEvent.position[0].y /= (float)GetScreenHeight();
 
@@ -1689,8 +1689,8 @@ static EM_BOOL EmscriptenMouseMoveCallback(int eventType, const EmscriptenMouseE
 
         float normalizedX = mouseCssX/(float)cssWidth;
         float normalizedY = mouseCssY/(float)cssHeight;
-        CORE.Input.Mouse.currentPosition.x = normalizedX*(float)CORE.Window[activeWindowContext].screen.width;
-        CORE.Input.Mouse.currentPosition.y = normalizedY*(float)CORE.Window[activeWindowContext].screen.height;
+        CORE.Input.Mouse.currentPosition.x = normalizedX*(float)CORE.Window.screen.width;
+        CORE.Input.Mouse.currentPosition.y = normalizedY*(float)CORE.Window.screen.height;
 
         CORE.Input.Touch.position[0] = CORE.Input.Mouse.currentPosition;
     }
@@ -1710,7 +1710,7 @@ static EM_BOOL EmscriptenMouseMoveCallback(int eventType, const EmscriptenMouseE
     // Register touch points position, only one point registered
     gestureEvent.position[0] = CORE.Input.Touch.position[0];
 
-    // Normalize gestureEvent.position[0] for CORE.Window[activeWindowContext].screen.width and CORE.Window[activeWindowContext].screen.height
+    // Normalize gestureEvent.position[0] for CORE.Window.screen.width and CORE.Window.screen.height
     gestureEvent.position[0].x /= (float)GetScreenWidth();
     gestureEvent.position[0].y /= (float)GetScreenHeight();
 
@@ -1796,7 +1796,7 @@ static EM_BOOL EmscriptenTouchCallback(int eventType, const EmscriptenTouchEvent
         // Register touch points position
         CORE.Input.Touch.position[i] = (Vector2){touchEvent->touches[i].targetX, touchEvent->touches[i].targetY};
 
-        // Normalize gestureEvent.position[x] for CORE.Window[activeWindowContext].screen.width and CORE.Window[activeWindowContext].screen.height
+        // Normalize gestureEvent.position[x] for CORE.Window.screen.width and CORE.Window.screen.height
         CORE.Input.Touch.position[i].x *= ((float)GetScreenWidth()/(float)canvasWidth);
         CORE.Input.Touch.position[i].y *= ((float)GetScreenHeight()/(float)canvasHeight);
 

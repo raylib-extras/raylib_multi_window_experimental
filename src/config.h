@@ -371,15 +371,4 @@
     #define TRACELOG(level, ...) (void)0
 #endif
 
-// multi-window: Configuration values
-// NOTE: Only the GLFW and SDL desktop backends support multiple windows, other platforms are limited to 1
-// NOTE: Outside EXTERNAL_CONFIG_FLAGS so it is always defined, can be overridden externally
-#if !defined(MAX_WINDOWS)
-    #if defined(PLATFORM_DESKTOP) || defined(PLATFORM_DESKTOP_GLFW) || defined(PLATFORM_DESKTOP_SDL)
-        #define MAX_WINDOWS                 4    // Maximum number of windows supported
-    #else
-        #define MAX_WINDOWS                 1    // Single window platform
-    #endif
-#endif
-
 #endif // CONFIG_H

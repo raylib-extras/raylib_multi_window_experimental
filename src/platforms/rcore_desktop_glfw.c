@@ -125,11 +125,17 @@ typedef struct {
 //----------------------------------------------------------------------------------
 extern CoreData CORE;                   // Global CORE state context
 
-static PlatformData platform[MAX_WINDOWS] = { 0 };  // Platform specific data, one per window
-static int platformWindowCount = 0;                 // multi-window: Number of GLFW windows created
+static PlatformData platform = { 0 };   // Platform specific data
+static int platformWindowCount = 0;     // multi-window: Number of GLFW windows created
 
 // multi-window: GLFW platform supports multiple windows
+// NOTE: All platform data is window specific, active window data is stored in platform,
+// other windows data is stored in rcore window context list (swapped on window context switch)
 #define PLATFORM_SUPPORTS_MULTI_WINDOW
+#define PLATFORM_WINDOW_DATA platform
+typedef PlatformData PlatformWindowData;
+
+static void *GetWindowContextPlatformData(int windowId);    // [rcore] Get window platform data (platform for the active window)
 
 //----------------------------------------------------------------------------------
 // Module Internal Functions Declaration
@@ -179,18 +185,18 @@ static int GetWindowIdFromHandle(GLFWwindow *window);                           
 // NOTE: By default, if KEY_ESCAPE pressed or window close icon clicked
 bool WindowShouldClose(void)
 {
-    if (CORE.Window[activeWindowContext].ready) return CORE.Window[activeWindowContext].shouldClose;
+    if (CORE.Window.ready) return CORE.Window.shouldClose;
     else return true;
 }
 
 // Toggle fullscreen mode
 void ToggleFullscreen(void)
 {
-    if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE))
+    if (!FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE))
     {
         // Store previous screen data (in case exiting fullscreen)
-        CORE.Window[activeWindowContext].previousPosition = CORE.Window[activeWindowContext].position;
-        CORE.Window[activeWindowContext].previousScreen = CORE.Window[activeWindowContext].screen;
+        CORE.Window.previousPosition = CORE.Window.position;
+        CORE.Window.previousScreen = CORE.Window.screen;
 
         // Use current monitor the window is on to get fullscreen required size
         int monitorCount = 0;
@@ -202,62 +208,62 @@ void ToggleFullscreen(void)
         {
             // Get current monitor video mode
             const GLFWvidmode *mode = glfwGetVideoMode(monitors[monitorIndex]);
-            CORE.Window[activeWindowContext].display.width = mode->width;
-            CORE.Window[activeWindowContext].display.height = mode->height;
+            CORE.Window.display.width = mode->width;
+            CORE.Window.display.height = mode->height;
 
-            CORE.Window[activeWindowContext].position = (Point){ 0, 0 };
-            CORE.Window[activeWindowContext].screen = CORE.Window[activeWindowContext].display;
+            CORE.Window.position = (Point){ 0, 0 };
+            CORE.Window.screen = CORE.Window.display;
 
             // Set fullscreen flag to be processed on FramebufferSizeCallback() accordingly
-            FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE);
+            FLAG_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
 
 #if defined(_GLFW_X11) || defined(_GLFW_WAYLAND)
             // NOTE: X11 requires undecorating the window before switching to
             // fullscreen to avoid issues with framebuffer scaling
-            glfwSetWindowAttrib(platform[activeWindowContext].handle, GLFW_DECORATED, GLFW_FALSE);
-            FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNDECORATED);
+            glfwSetWindowAttrib(platform.handle, GLFW_DECORATED, GLFW_FALSE);
+            FLAG_SET(CORE.Window.flags, FLAG_WINDOW_UNDECORATED);
 #endif
             // WARNING: This function launches FramebufferSizeCallback()
-            glfwSetWindowMonitor(platform[activeWindowContext].handle, monitor, 0, 0, CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, GLFW_DONT_CARE);
+            glfwSetWindowMonitor(platform.handle, monitor, 0, 0, CORE.Window.screen.width, CORE.Window.screen.height, GLFW_DONT_CARE);
         }
         else TRACELOG(LOG_WARNING, "GLFW: Failed to get monitor");
     }
     else
     {
         // Restore previous window position and size
-        CORE.Window[activeWindowContext].position = CORE.Window[activeWindowContext].previousPosition;
-        CORE.Window[activeWindowContext].screen = CORE.Window[activeWindowContext].previousScreen;
+        CORE.Window.position = CORE.Window.previousPosition;
+        CORE.Window.screen = CORE.Window.previousScreen;
 
         // Set fullscreen flag to be processed on FramebufferSizeCallback() accordingly
         // and considered by GetWindowScaleDPI()
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
 
 #if !defined(__APPLE__) && !defined(_GLFW_WAYLAND)
         // Make sure to restore render size considering HighDPI scaling
         // NOTE: On Wayland, GLFW_SCALE_FRAMEBUFFER handles scaling, skip manual resize
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI))
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
         {
             Vector2 scaleDpi = GetWindowScaleDPI();
-            CORE.Window[activeWindowContext].screen.width = (unsigned int)roundf(CORE.Window[activeWindowContext].screen.width*scaleDpi.x);
-            CORE.Window[activeWindowContext].screen.height = (unsigned int)roundf(CORE.Window[activeWindowContext].screen.height*scaleDpi.y);
+            CORE.Window.screen.width = (unsigned int)roundf(CORE.Window.screen.width*scaleDpi.x);
+            CORE.Window.screen.height = (unsigned int)roundf(CORE.Window.screen.height*scaleDpi.y);
         }
 #endif
 
         // WARNING: This function launches FramebufferSizeCallback()
-        glfwSetWindowMonitor(platform[activeWindowContext].handle, NULL, CORE.Window[activeWindowContext].position.x, CORE.Window[activeWindowContext].position.y,
-            CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, GLFW_DONT_CARE);
+        glfwSetWindowMonitor(platform.handle, NULL, CORE.Window.position.x, CORE.Window.position.y,
+            CORE.Window.screen.width, CORE.Window.screen.height, GLFW_DONT_CARE);
 
 #if defined(_GLFW_X11) || defined(_GLFW_WAYLAND)
         // NOTE: X11 requires restoring the decorated window after switching from
         // fullscreen to avoid issues with framebuffer scaling
-        glfwSetWindowAttrib(platform[activeWindowContext].handle, GLFW_DECORATED, GLFW_TRUE);
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNDECORATED);
+        glfwSetWindowAttrib(platform.handle, GLFW_DECORATED, GLFW_TRUE);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_UNDECORATED);
 #endif
     }
 
     // Try to enable GPU V-Sync, so frames are limited to screen refresh rate (60Hz -> 60 FPS)
     // NOTE: V-Sync can be enabled by graphic driver configuration
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_VSYNC_HINT)) glfwSwapInterval(1);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_VSYNC_HINT)) glfwSwapInterval(1);
 }
 
 // Toggle borderless windowed mode
@@ -265,7 +271,7 @@ void ToggleBorderlessWindowed(void)
 {
     // Leave fullscreen before attempting to set borderless windowed mode
     // NOTE: Fullscreen already saves the previous position so it does not need to be set again later
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE)) ToggleFullscreen();
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE)) ToggleFullscreen();
 
     int monitorCount = 0;
     GLFWmonitor **monitors = glfwGetMonitors(&monitorCount);
@@ -277,68 +283,68 @@ void ToggleBorderlessWindowed(void)
 
         if (mode != NULL)
         {
-            if (!FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE))
+            if (!FLAG_IS_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE))
             {
                 // Store screen position and size
                 // NOTE: If it was on fullscreen, screen position was already stored, so skip setting it here
-                CORE.Window[activeWindowContext].previousPosition = CORE.Window[activeWindowContext].position;
-                CORE.Window[activeWindowContext].previousScreen = CORE.Window[activeWindowContext].screen;
+                CORE.Window.previousPosition = CORE.Window.position;
+                CORE.Window.previousScreen = CORE.Window.screen;
 
                 // Set undecorated flag
-                glfwSetWindowAttrib(platform[activeWindowContext].handle, GLFW_DECORATED, GLFW_FALSE);
-                FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNDECORATED);
+                glfwSetWindowAttrib(platform.handle, GLFW_DECORATED, GLFW_FALSE);
+                FLAG_SET(CORE.Window.flags, FLAG_WINDOW_UNDECORATED);
 
                 // Get monitor position and size
-                glfwGetMonitorPos(monitors[monitor], &CORE.Window[activeWindowContext].position.x, &CORE.Window[activeWindowContext].position.y);
-                CORE.Window[activeWindowContext].screen.width = mode->width;
-                CORE.Window[activeWindowContext].screen.height = mode->height;
+                glfwGetMonitorPos(monitors[monitor], &CORE.Window.position.x, &CORE.Window.position.y);
+                CORE.Window.screen.width = mode->width;
+                CORE.Window.screen.height = mode->height;
 
                 // Set screen position and size
             #if defined(_WIN32)
                 // NOTE: To prevent the fullscreen window from always staying on top, don't pass a monitor at this point.
-                glfwSetWindowMonitor(platform[activeWindowContext].handle, NULL, CORE.Window[activeWindowContext].position.x, CORE.Window[activeWindowContext].position.y,
-                    CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, mode->refreshRate);
+                glfwSetWindowMonitor(platform.handle, NULL, CORE.Window.position.x, CORE.Window.position.y,
+                    CORE.Window.screen.width, CORE.Window.screen.height, mode->refreshRate);
             #else
-                glfwSetWindowMonitor(platform[activeWindowContext].handle, monitors[monitor], CORE.Window[activeWindowContext].position.x, CORE.Window[activeWindowContext].position.y,
-                    CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, mode->refreshRate);
+                glfwSetWindowMonitor(platform.handle, monitors[monitor], CORE.Window.position.x, CORE.Window.position.y,
+                    CORE.Window.screen.width, CORE.Window.screen.height, mode->refreshRate);
             #endif
 
                 // Refocus window
-                glfwFocusWindow(platform[activeWindowContext].handle);
+                glfwFocusWindow(platform.handle);
 
-                FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE);
+                FLAG_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE);
             }
             else
             {
                 // Remove undecorated flag
                 // WARNING: Decorating the window resizes it, launching FramebufferSizeCallback() that
                 // overwrites screen size and position, so it must be done before restoring previous values
-                glfwSetWindowAttrib(platform[activeWindowContext].handle, GLFW_DECORATED, GLFW_TRUE);
-                FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNDECORATED);
+                glfwSetWindowAttrib(platform.handle, GLFW_DECORATED, GLFW_TRUE);
+                FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_UNDECORATED);
 
                 // Restore previous screen values
-                CORE.Window[activeWindowContext].position = CORE.Window[activeWindowContext].previousPosition;
-                CORE.Window[activeWindowContext].screen = CORE.Window[activeWindowContext].previousScreen;
+                CORE.Window.position = CORE.Window.previousPosition;
+                CORE.Window.screen = CORE.Window.previousScreen;
 
             #if !defined(__APPLE__) && !defined(_GLFW_WAYLAND)
                 // Make sure to restore size considering HighDPI scaling
                 // NOTE: On Wayland, GLFW_SCALE_FRAMEBUFFER handles scaling, skip manual resize
-                if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI))
+                if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
                 {
                     Vector2 scaleDpi = GetWindowScaleDPI();
-                    CORE.Window[activeWindowContext].screen.width = (unsigned int)roundf(CORE.Window[activeWindowContext].screen.width*scaleDpi.x);
-                    CORE.Window[activeWindowContext].screen.height = (unsigned int)roundf(CORE.Window[activeWindowContext].screen.height*scaleDpi.y);
+                    CORE.Window.screen.width = (unsigned int)roundf(CORE.Window.screen.width*scaleDpi.x);
+                    CORE.Window.screen.height = (unsigned int)roundf(CORE.Window.screen.height*scaleDpi.y);
                 }
             #endif
 
                 // Return to previous screen size and position
-                glfwSetWindowMonitor(platform[activeWindowContext].handle, NULL, CORE.Window[activeWindowContext].position.x, CORE.Window[activeWindowContext].position.y,
-                    CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, mode->refreshRate);
+                glfwSetWindowMonitor(platform.handle, NULL, CORE.Window.position.x, CORE.Window.position.y,
+                    CORE.Window.screen.width, CORE.Window.screen.height, mode->refreshRate);
 
                 // Refocus window
-                glfwFocusWindow(platform[activeWindowContext].handle);
+                glfwFocusWindow(platform.handle);
 
-                FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE);
+                FLAG_CLEAR(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE);
             }
         }
         else TRACELOG(LOG_WARNING, "GLFW: Failed to find video mode for selected monitor");
@@ -349,10 +355,10 @@ void ToggleBorderlessWindowed(void)
 // Set window state: maximized, if resizable
 void MaximizeWindow(void)
 {
-    if (glfwGetWindowAttrib(platform[activeWindowContext].handle, GLFW_RESIZABLE) == GLFW_TRUE)
+    if (glfwGetWindowAttrib(platform.handle, GLFW_RESIZABLE) == GLFW_TRUE)
     {
-        glfwMaximizeWindow(platform[activeWindowContext].handle);
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);
+        glfwMaximizeWindow(platform.handle);
+        FLAG_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);
     }
 }
 
@@ -360,134 +366,134 @@ void MaximizeWindow(void)
 void MinimizeWindow(void)
 {
     // NOTE: Following function launches callback that sets appropriate flag!
-    glfwIconifyWindow(platform[activeWindowContext].handle);
+    glfwIconifyWindow(platform.handle);
 }
 
 // Restore window from being minimized/maximized
 void RestoreWindow(void)
 {
-    if ((glfwGetWindowAttrib(platform[activeWindowContext].handle, GLFW_ICONIFIED) == GLFW_TRUE) ||
-        (glfwGetWindowAttrib(platform[activeWindowContext].handle, GLFW_MAXIMIZED) == GLFW_TRUE))
+    if ((glfwGetWindowAttrib(platform.handle, GLFW_ICONIFIED) == GLFW_TRUE) ||
+        (glfwGetWindowAttrib(platform.handle, GLFW_MAXIMIZED) == GLFW_TRUE))
     {
         // Restores the specified window if it was previously iconified (minimized) or maximized
-        glfwRestoreWindow(platform[activeWindowContext].handle);
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED);
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);
+        glfwRestoreWindow(platform.handle);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MINIMIZED);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);
     }
 }
 
 // Set window configuration state using flags
 void SetWindowState(unsigned int flags)
 {
-    if (!CORE.Window[activeWindowContext].ready) TRACELOG(LOG_WARNING, "WINDOW: SetWindowState does nothing before window initialization, Use \"SetConfigFlags\" instead");
+    if (!CORE.Window.ready) TRACELOG(LOG_WARNING, "WINDOW: SetWindowState does nothing before window initialization, Use \"SetConfigFlags\" instead");
 
     // Check previous state and requested state to apply required changes
     // NOTE: In most cases the functions already change the flags internally
 
     // State change: FLAG_VSYNC_HINT
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_VSYNC_HINT) != FLAG_IS_SET(flags, FLAG_VSYNC_HINT)) && FLAG_IS_SET(flags, FLAG_VSYNC_HINT))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_VSYNC_HINT) != FLAG_IS_SET(flags, FLAG_VSYNC_HINT)) && FLAG_IS_SET(flags, FLAG_VSYNC_HINT))
     {
         glfwSwapInterval(1);
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_VSYNC_HINT);
+        FLAG_SET(CORE.Window.flags, FLAG_VSYNC_HINT);
     }
 
     // State change: FLAG_BORDERLESS_WINDOWED_MODE
     // NOTE: This must be handled before FLAG_FULLSCREEN_MODE because ToggleBorderlessWindowed() needs to get some fullscreen values if fullscreen is running
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE) != FLAG_IS_SET(flags, FLAG_BORDERLESS_WINDOWED_MODE)) && FLAG_IS_SET(flags, FLAG_BORDERLESS_WINDOWED_MODE))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE) != FLAG_IS_SET(flags, FLAG_BORDERLESS_WINDOWED_MODE)) && FLAG_IS_SET(flags, FLAG_BORDERLESS_WINDOWED_MODE))
     {
         ToggleBorderlessWindowed();     // NOTE: Window state flag updated inside function
     }
 
     // State change: FLAG_FULLSCREEN_MODE
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE) != FLAG_IS_SET(flags, FLAG_FULLSCREEN_MODE)) && FLAG_IS_SET(flags, FLAG_FULLSCREEN_MODE))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE) != FLAG_IS_SET(flags, FLAG_FULLSCREEN_MODE)) && FLAG_IS_SET(flags, FLAG_FULLSCREEN_MODE))
     {
         ToggleFullscreen();     // NOTE: Window state flag updated inside function
     }
 
     // State change: FLAG_WINDOW_RESIZABLE
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE) != FLAG_IS_SET(flags, FLAG_WINDOW_RESIZABLE)) && FLAG_IS_SET(flags, FLAG_WINDOW_RESIZABLE))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE) != FLAG_IS_SET(flags, FLAG_WINDOW_RESIZABLE)) && FLAG_IS_SET(flags, FLAG_WINDOW_RESIZABLE))
     {
-        glfwSetWindowAttrib(platform[activeWindowContext].handle, GLFW_RESIZABLE, GLFW_TRUE);
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE);
+        glfwSetWindowAttrib(platform.handle, GLFW_RESIZABLE, GLFW_TRUE);
+        FLAG_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE);
     }
 
     // State change: FLAG_WINDOW_UNDECORATED
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNDECORATED) != FLAG_IS_SET(flags, FLAG_WINDOW_UNDECORATED)) && FLAG_IS_SET(flags, FLAG_WINDOW_UNDECORATED))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNDECORATED) != FLAG_IS_SET(flags, FLAG_WINDOW_UNDECORATED)) && FLAG_IS_SET(flags, FLAG_WINDOW_UNDECORATED))
     {
-        glfwSetWindowAttrib(platform[activeWindowContext].handle, GLFW_DECORATED, GLFW_FALSE);
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNDECORATED);
+        glfwSetWindowAttrib(platform.handle, GLFW_DECORATED, GLFW_FALSE);
+        FLAG_SET(CORE.Window.flags, FLAG_WINDOW_UNDECORATED);
     }
 
     // State change: FLAG_WINDOW_HIDDEN
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN) != FLAG_IS_SET(flags, FLAG_WINDOW_HIDDEN)) && FLAG_IS_SET(flags, FLAG_WINDOW_HIDDEN))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIDDEN) != FLAG_IS_SET(flags, FLAG_WINDOW_HIDDEN)) && FLAG_IS_SET(flags, FLAG_WINDOW_HIDDEN))
     {
-        glfwHideWindow(platform[activeWindowContext].handle);
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN);
+        glfwHideWindow(platform.handle);
+        FLAG_SET(CORE.Window.flags, FLAG_WINDOW_HIDDEN);
     }
 
     // State change: FLAG_WINDOW_MINIMIZED
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED) != FLAG_IS_SET(flags, FLAG_WINDOW_MINIMIZED)) && FLAG_IS_SET(flags, FLAG_WINDOW_MINIMIZED))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED) != FLAG_IS_SET(flags, FLAG_WINDOW_MINIMIZED)) && FLAG_IS_SET(flags, FLAG_WINDOW_MINIMIZED))
     {
         //GLFW_ICONIFIED
         MinimizeWindow();       // NOTE: Window state flag updated inside function
     }
 
     // State change: FLAG_WINDOW_MAXIMIZED
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED) != FLAG_IS_SET(flags, FLAG_WINDOW_MAXIMIZED)) && FLAG_IS_SET(flags, FLAG_WINDOW_MAXIMIZED))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED) != FLAG_IS_SET(flags, FLAG_WINDOW_MAXIMIZED)) && FLAG_IS_SET(flags, FLAG_WINDOW_MAXIMIZED))
     {
         //GLFW_MAXIMIZED
         MaximizeWindow();       // NOTE: Window state flag updated inside function
     }
 
     // State change: FLAG_WINDOW_UNFOCUSED
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED) != FLAG_IS_SET(flags, FLAG_WINDOW_UNFOCUSED)) && FLAG_IS_SET(flags, FLAG_WINDOW_UNFOCUSED))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED) != FLAG_IS_SET(flags, FLAG_WINDOW_UNFOCUSED)) && FLAG_IS_SET(flags, FLAG_WINDOW_UNFOCUSED))
     {
-        glfwSetWindowAttrib(platform[activeWindowContext].handle, GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED);
+        glfwSetWindowAttrib(platform.handle, GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
+        FLAG_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
     }
 
     // State change: FLAG_WINDOW_TOPMOST
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_TOPMOST) != FLAG_IS_SET(flags, FLAG_WINDOW_TOPMOST)) && FLAG_IS_SET(flags, FLAG_WINDOW_TOPMOST))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_TOPMOST) != FLAG_IS_SET(flags, FLAG_WINDOW_TOPMOST)) && FLAG_IS_SET(flags, FLAG_WINDOW_TOPMOST))
     {
-        glfwSetWindowAttrib(platform[activeWindowContext].handle, GLFW_FLOATING, GLFW_TRUE);
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_TOPMOST);
+        glfwSetWindowAttrib(platform.handle, GLFW_FLOATING, GLFW_TRUE);
+        FLAG_SET(CORE.Window.flags, FLAG_WINDOW_TOPMOST);
     }
 
     // State change: FLAG_WINDOW_ALWAYS_RUN
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_ALWAYS_RUN) != FLAG_IS_SET(flags, FLAG_WINDOW_ALWAYS_RUN)) && FLAG_IS_SET(flags, FLAG_WINDOW_ALWAYS_RUN))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_ALWAYS_RUN) != FLAG_IS_SET(flags, FLAG_WINDOW_ALWAYS_RUN)) && FLAG_IS_SET(flags, FLAG_WINDOW_ALWAYS_RUN))
     {
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_ALWAYS_RUN);
+        FLAG_SET(CORE.Window.flags, FLAG_WINDOW_ALWAYS_RUN);
     }
 
     // The following states can not be changed after window creation
 
     // State change: FLAG_WINDOW_TRANSPARENT
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_TRANSPARENT) != FLAG_IS_SET(flags, FLAG_WINDOW_TRANSPARENT)) && FLAG_IS_SET(flags, FLAG_WINDOW_TRANSPARENT))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_TRANSPARENT) != FLAG_IS_SET(flags, FLAG_WINDOW_TRANSPARENT)) && FLAG_IS_SET(flags, FLAG_WINDOW_TRANSPARENT))
     {
         TRACELOG(LOG_WARNING, "WINDOW: Framebuffer transparency can only be configured before window initialization");
     }
 
     // State change: FLAG_WINDOW_HIGHDPI
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI) != FLAG_IS_SET(flags, FLAG_WINDOW_HIGHDPI)) && FLAG_IS_SET(flags, FLAG_WINDOW_HIGHDPI))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI) != FLAG_IS_SET(flags, FLAG_WINDOW_HIGHDPI)) && FLAG_IS_SET(flags, FLAG_WINDOW_HIGHDPI))
     {
         TRACELOG(LOG_WARNING, "WINDOW: High DPI can only be configured before window initialization");
     }
 
     // State change: FLAG_WINDOW_MOUSE_PASSTHROUGH
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MOUSE_PASSTHROUGH) != FLAG_IS_SET(flags, FLAG_WINDOW_MOUSE_PASSTHROUGH)) && FLAG_IS_SET(flags, FLAG_WINDOW_MOUSE_PASSTHROUGH))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MOUSE_PASSTHROUGH) != FLAG_IS_SET(flags, FLAG_WINDOW_MOUSE_PASSTHROUGH)) && FLAG_IS_SET(flags, FLAG_WINDOW_MOUSE_PASSTHROUGH))
     {
-        glfwSetWindowAttrib(platform[activeWindowContext].handle, GLFW_MOUSE_PASSTHROUGH, GLFW_TRUE);
-        FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MOUSE_PASSTHROUGH);
+        glfwSetWindowAttrib(platform.handle, GLFW_MOUSE_PASSTHROUGH, GLFW_TRUE);
+        FLAG_SET(CORE.Window.flags, FLAG_WINDOW_MOUSE_PASSTHROUGH);
     }
 
     // State change: FLAG_MSAA_4X_HINT
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_MSAA_4X_HINT) != FLAG_IS_SET(flags, FLAG_MSAA_4X_HINT)) && FLAG_IS_SET(flags, FLAG_MSAA_4X_HINT))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_MSAA_4X_HINT) != FLAG_IS_SET(flags, FLAG_MSAA_4X_HINT)) && FLAG_IS_SET(flags, FLAG_MSAA_4X_HINT))
     {
         TRACELOG(LOG_WARNING, "WINDOW: MSAA can only be configured before window initialization");
     }
 
     // State change: FLAG_INTERLACED_HINT
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_INTERLACED_HINT) != FLAG_IS_SET(flags, FLAG_INTERLACED_HINT)) && FLAG_IS_SET(flags, FLAG_INTERLACED_HINT))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_INTERLACED_HINT) != FLAG_IS_SET(flags, FLAG_INTERLACED_HINT)) && FLAG_IS_SET(flags, FLAG_INTERLACED_HINT))
     {
         TRACELOG(LOG_WARNING, "WINDOW: Interlaced mode can only be configured before window initialization");
     }
@@ -500,107 +506,107 @@ void ClearWindowState(unsigned int flags)
     // NOTE: In most cases the functions already change the flags internally
 
     // State change: FLAG_VSYNC_HINT
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_VSYNC_HINT)) && (FLAG_IS_SET(flags, FLAG_VSYNC_HINT)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_VSYNC_HINT)) && (FLAG_IS_SET(flags, FLAG_VSYNC_HINT)))
     {
         glfwSwapInterval(0);
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_VSYNC_HINT);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_VSYNC_HINT);
     }
 
     // State change: FLAG_BORDERLESS_WINDOWED_MODE
     // NOTE: This must be handled before FLAG_FULLSCREEN_MODE because ToggleBorderlessWindowed() needs to get some fullscreen values if fullscreen is running
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_BORDERLESS_WINDOWED_MODE)) && (FLAG_IS_SET(flags, FLAG_BORDERLESS_WINDOWED_MODE)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE)) && (FLAG_IS_SET(flags, FLAG_BORDERLESS_WINDOWED_MODE)))
     {
         ToggleBorderlessWindowed(); // NOTE: Window state flag updated inside function
     }
 
     // State change: FLAG_FULLSCREEN_MODE
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE)) && (FLAG_IS_SET(flags, FLAG_FULLSCREEN_MODE)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE)) && (FLAG_IS_SET(flags, FLAG_FULLSCREEN_MODE)))
     {
         ToggleFullscreen(); // NOTE: Window state flag updated inside function
     }
 
     // State change: FLAG_WINDOW_RESIZABLE
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE)) && (FLAG_IS_SET(flags, FLAG_WINDOW_RESIZABLE)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE)) && (FLAG_IS_SET(flags, FLAG_WINDOW_RESIZABLE)))
     {
-        glfwSetWindowAttrib(platform[activeWindowContext].handle, GLFW_RESIZABLE, GLFW_FALSE);
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE);
+        glfwSetWindowAttrib(platform.handle, GLFW_RESIZABLE, GLFW_FALSE);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_RESIZABLE);
     }
 
     // State change: FLAG_WINDOW_HIDDEN
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN)) && (FLAG_IS_SET(flags, FLAG_WINDOW_HIDDEN)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIDDEN)) && (FLAG_IS_SET(flags, FLAG_WINDOW_HIDDEN)))
     {
-        glfwShowWindow(platform[activeWindowContext].handle);
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN);
+        glfwShowWindow(platform.handle);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_HIDDEN);
     }
 
     // State change: FLAG_WINDOW_MINIMIZED
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED)) && (FLAG_IS_SET(flags, FLAG_WINDOW_MINIMIZED)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED)) && (FLAG_IS_SET(flags, FLAG_WINDOW_MINIMIZED)))
     {
         RestoreWindow();       // NOTE: Window state flag updated inside function
     }
 
     // State change: FLAG_WINDOW_MAXIMIZED
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED)) && (FLAG_IS_SET(flags, FLAG_WINDOW_MAXIMIZED)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED)) && (FLAG_IS_SET(flags, FLAG_WINDOW_MAXIMIZED)))
     {
         RestoreWindow();       // NOTE: Window state flag updated inside function
     }
 
     // State change: FLAG_WINDOW_UNDECORATED
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNDECORATED)) && (FLAG_IS_SET(flags, FLAG_WINDOW_UNDECORATED)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNDECORATED)) && (FLAG_IS_SET(flags, FLAG_WINDOW_UNDECORATED)))
     {
-        glfwSetWindowAttrib(platform[activeWindowContext].handle, GLFW_DECORATED, GLFW_TRUE);
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNDECORATED);
+        glfwSetWindowAttrib(platform.handle, GLFW_DECORATED, GLFW_TRUE);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_UNDECORATED);
     }
 
     // State change: FLAG_WINDOW_UNFOCUSED
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED)) && (FLAG_IS_SET(flags, FLAG_WINDOW_UNFOCUSED)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED)) && (FLAG_IS_SET(flags, FLAG_WINDOW_UNFOCUSED)))
     {
-        glfwSetWindowAttrib(platform[activeWindowContext].handle, GLFW_FOCUS_ON_SHOW, GLFW_TRUE);
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED);
+        glfwSetWindowAttrib(platform.handle, GLFW_FOCUS_ON_SHOW, GLFW_TRUE);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);
     }
 
     // State change: FLAG_WINDOW_TOPMOST
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_TOPMOST)) && (FLAG_IS_SET(flags, FLAG_WINDOW_TOPMOST)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_TOPMOST)) && (FLAG_IS_SET(flags, FLAG_WINDOW_TOPMOST)))
     {
-        glfwSetWindowAttrib(platform[activeWindowContext].handle, GLFW_FLOATING, GLFW_FALSE);
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_TOPMOST);
+        glfwSetWindowAttrib(platform.handle, GLFW_FLOATING, GLFW_FALSE);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_TOPMOST);
     }
 
     // State change: FLAG_WINDOW_ALWAYS_RUN
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_ALWAYS_RUN)) && (FLAG_IS_SET(flags, FLAG_WINDOW_ALWAYS_RUN)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_ALWAYS_RUN)) && (FLAG_IS_SET(flags, FLAG_WINDOW_ALWAYS_RUN)))
     {
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_ALWAYS_RUN);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_ALWAYS_RUN);
     }
 
     // The following states can not be changed after window creation
 
     // State change: FLAG_WINDOW_TRANSPARENT
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_TRANSPARENT)) && (FLAG_IS_SET(flags, FLAG_WINDOW_TRANSPARENT)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_TRANSPARENT)) && (FLAG_IS_SET(flags, FLAG_WINDOW_TRANSPARENT)))
     {
         TRACELOG(LOG_WARNING, "WINDOW: Framebuffer transparency can only be configured before window initialization");
     }
 
     // State change: FLAG_WINDOW_HIGHDPI
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI)) && (FLAG_IS_SET(flags, FLAG_WINDOW_HIGHDPI)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI)) && (FLAG_IS_SET(flags, FLAG_WINDOW_HIGHDPI)))
     {
         TRACELOG(LOG_WARNING, "WINDOW: High DPI can only be configured before window initialization");
     }
 
     // State change: FLAG_WINDOW_MOUSE_PASSTHROUGH
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MOUSE_PASSTHROUGH)) && (FLAG_IS_SET(flags, FLAG_WINDOW_MOUSE_PASSTHROUGH)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MOUSE_PASSTHROUGH)) && (FLAG_IS_SET(flags, FLAG_WINDOW_MOUSE_PASSTHROUGH)))
     {
-        glfwSetWindowAttrib(platform[activeWindowContext].handle, GLFW_MOUSE_PASSTHROUGH, GLFW_FALSE);
-        FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MOUSE_PASSTHROUGH);
+        glfwSetWindowAttrib(platform.handle, GLFW_MOUSE_PASSTHROUGH, GLFW_FALSE);
+        FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MOUSE_PASSTHROUGH);
     }
 
     // State change: FLAG_MSAA_4X_HINT
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_MSAA_4X_HINT)) && (FLAG_IS_SET(flags, FLAG_MSAA_4X_HINT)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_MSAA_4X_HINT)) && (FLAG_IS_SET(flags, FLAG_MSAA_4X_HINT)))
     {
         TRACELOG(LOG_WARNING, "WINDOW: MSAA can only be configured before window initialization");
     }
 
     // State change: FLAG_INTERLACED_HINT
-    if ((FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_INTERLACED_HINT)) && (FLAG_IS_SET(flags, FLAG_INTERLACED_HINT)))
+    if ((FLAG_IS_SET(CORE.Window.flags, FLAG_INTERLACED_HINT)) && (FLAG_IS_SET(flags, FLAG_INTERLACED_HINT)))
     {
         TRACELOG(LOG_WARNING, "RPI: Interlaced mode can only be configured before window initialization");
     }
@@ -614,7 +620,7 @@ void SetWindowIcon(Image image)
     if (image.data == NULL)
     {
         // Revert to the default window icon, pass in an empty image array
-        glfwSetWindowIcon(platform[activeWindowContext].handle, 0, NULL);
+        glfwSetWindowIcon(platform.handle, 0, NULL);
     }
     else
     {
@@ -628,7 +634,7 @@ void SetWindowIcon(Image image)
 
             // NOTE 1: Only one image icon supported
             // NOTE 2: The specified image data is copied before this function returns
-            glfwSetWindowIcon(platform[activeWindowContext].handle, 1, icon);
+            glfwSetWindowIcon(platform.handle, 1, icon);
         }
         else TRACELOG(LOG_WARNING, "GLFW: Window icon image must be in R8G8B8A8 pixel format");
     }
@@ -643,7 +649,7 @@ void SetWindowIcons(Image *images, int count)
     if ((images == NULL) || (count <= 0))
     {
         // Revert to the default window icon, pass in an empty image array
-        glfwSetWindowIcon(platform[activeWindowContext].handle, 0, NULL);
+        glfwSetWindowIcon(platform.handle, 0, NULL);
     }
     else
     {
@@ -663,7 +669,7 @@ void SetWindowIcons(Image *images, int count)
             else TRACELOG(LOG_WARNING, "GLFW: Window icon image must be in R8G8B8A8 pixel format");
         }
         // NOTE: Images data is copied internally before this function returns
-        glfwSetWindowIcon(platform[activeWindowContext].handle, valid, icons);
+        glfwSetWindowIcon(platform.handle, valid, icons);
 
         RL_FREE(icons);
     }
@@ -672,17 +678,17 @@ void SetWindowIcons(Image *images, int count)
 // Set title for window
 void SetWindowTitle(const char *title)
 {
-    CORE.Window[activeWindowContext].title = title;
-    glfwSetWindowTitle(platform[activeWindowContext].handle, title);
+    CORE.Window.title = title;
+    glfwSetWindowTitle(platform.handle, title);
 }
 
 // Set window position on screen (windowed mode)
 void SetWindowPosition(int x, int y)
 {
-    // Update CORE.Window[activeWindowContext].position as well
-    CORE.Window[activeWindowContext].position.x = x;
-    CORE.Window[activeWindowContext].position.y = y;
-    glfwSetWindowPos(platform[activeWindowContext].handle, x, y);
+    // Update CORE.Window.position as well
+    CORE.Window.position.x = x;
+    CORE.Window.position.y = y;
+    glfwSetWindowPos(platform.handle, x, y);
 }
 
 // Set monitor for the current window
@@ -693,20 +699,20 @@ void SetWindowMonitor(int monitor)
 
     if ((monitor >= 0) && (monitor < monitorCount))
     {
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE))
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE))
         {
             TRACELOG(LOG_INFO, "GLFW: Selected fullscreen monitor: [%i] %s", monitor, glfwGetMonitorName(monitors[monitor]));
 
             const GLFWvidmode *mode = glfwGetVideoMode(monitors[monitor]);
-            glfwSetWindowMonitor(platform[activeWindowContext].handle, monitors[monitor], 0, 0, mode->width, mode->height, mode->refreshRate);
+            glfwSetWindowMonitor(platform.handle, monitors[monitor], 0, 0, mode->width, mode->height, mode->refreshRate);
         }
         else
         {
             TRACELOG(LOG_INFO, "GLFW: Selected monitor: [%i] %s", monitor, glfwGetMonitorName(monitors[monitor]));
 
             // Here the render width has to be used again in case high dpi flag is enabled
-            const int screenWidth = CORE.Window[activeWindowContext].render.width;
-            const int screenHeight = CORE.Window[activeWindowContext].render.height;
+            const int screenWidth = CORE.Window.render.width;
+            const int screenHeight = CORE.Window.render.height;
             int monitorWorkareaX = 0;
             int monitorWorkareaY = 0;
             int monitorWorkareaWidth = 0;
@@ -714,12 +720,12 @@ void SetWindowMonitor(int monitor)
             glfwGetMonitorWorkarea(monitors[monitor], &monitorWorkareaX, &monitorWorkareaY, &monitorWorkareaWidth, &monitorWorkareaHeight);
 
             // If the screen size is larger than the monitor workarea, anchor it on the top left corner, otherwise, center it
-            if ((screenWidth >= monitorWorkareaWidth) || (screenHeight >= monitorWorkareaHeight)) glfwSetWindowPos(platform[activeWindowContext].handle, monitorWorkareaX, monitorWorkareaY);
+            if ((screenWidth >= monitorWorkareaWidth) || (screenHeight >= monitorWorkareaHeight)) glfwSetWindowPos(platform.handle, monitorWorkareaX, monitorWorkareaY);
             else
             {
                 const int x = monitorWorkareaX + (monitorWorkareaWidth/2) - (screenWidth/2);
                 const int y = monitorWorkareaY + (monitorWorkareaHeight/2) - (screenHeight/2);
-                glfwSetWindowPos(platform[activeWindowContext].handle, x, y);
+                glfwSetWindowPos(platform.handle, x, y);
             }
         }
     }
@@ -729,49 +735,49 @@ void SetWindowMonitor(int monitor)
 // Set window minimum dimensions (FLAG_WINDOW_RESIZABLE)
 void SetWindowMinSize(int width, int height)
 {
-    CORE.Window[activeWindowContext].screenMin.width = width;
-    CORE.Window[activeWindowContext].screenMin.height = height;
+    CORE.Window.screenMin.width = width;
+    CORE.Window.screenMin.height = height;
 
     Vector2 scaleDpi = { 1.0f, 1.0f };
 #if !defined(__APPLE__)
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI) && (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND)) scaleDpi = GetWindowScaleDPI();
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI) && (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND)) scaleDpi = GetWindowScaleDPI();
 #endif
 
-    int minWidth  = (CORE.Window[activeWindowContext].screenMin.width  == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window[activeWindowContext].screenMin.width*scaleDpi.x);
-    int minHeight = (CORE.Window[activeWindowContext].screenMin.height == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window[activeWindowContext].screenMin.height*scaleDpi.y);
-    int maxWidth  = (CORE.Window[activeWindowContext].screenMax.width  == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window[activeWindowContext].screenMax.width*scaleDpi.x);
-    int maxHeight = (CORE.Window[activeWindowContext].screenMax.height == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window[activeWindowContext].screenMax.height*scaleDpi.y);
+    int minWidth  = (CORE.Window.screenMin.width  == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window.screenMin.width*scaleDpi.x);
+    int minHeight = (CORE.Window.screenMin.height == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window.screenMin.height*scaleDpi.y);
+    int maxWidth  = (CORE.Window.screenMax.width  == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window.screenMax.width*scaleDpi.x);
+    int maxHeight = (CORE.Window.screenMax.height == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window.screenMax.height*scaleDpi.y);
 
-    glfwSetWindowSizeLimits(platform[activeWindowContext].handle, minWidth, minHeight, maxWidth, maxHeight);
+    glfwSetWindowSizeLimits(platform.handle, minWidth, minHeight, maxWidth, maxHeight);
 }
 
 // Set window maximum dimensions (FLAG_WINDOW_RESIZABLE)
 void SetWindowMaxSize(int width, int height)
 {
-    CORE.Window[activeWindowContext].screenMax.width = width;
-    CORE.Window[activeWindowContext].screenMax.height = height;
+    CORE.Window.screenMax.width = width;
+    CORE.Window.screenMax.height = height;
 
     Vector2 scaleDpi = { 1.0f, 1.0f };
 #if !defined(__APPLE__)
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI) && (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND)) scaleDpi = GetWindowScaleDPI();
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI) && (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND)) scaleDpi = GetWindowScaleDPI();
 #endif
 
-    int minWidth  = (CORE.Window[activeWindowContext].screenMin.width  == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window[activeWindowContext].screenMin.width*scaleDpi.x);
-    int minHeight = (CORE.Window[activeWindowContext].screenMin.height == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window[activeWindowContext].screenMin.height*scaleDpi.y);
-    int maxWidth  = (CORE.Window[activeWindowContext].screenMax.width  == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window[activeWindowContext].screenMax.width*scaleDpi.x);
-    int maxHeight = (CORE.Window[activeWindowContext].screenMax.height == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window[activeWindowContext].screenMax.height*scaleDpi.y);
+    int minWidth  = (CORE.Window.screenMin.width  == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window.screenMin.width*scaleDpi.x);
+    int minHeight = (CORE.Window.screenMin.height == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window.screenMin.height*scaleDpi.y);
+    int maxWidth  = (CORE.Window.screenMax.width  == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window.screenMax.width*scaleDpi.x);
+    int maxHeight = (CORE.Window.screenMax.height == 0)? GLFW_DONT_CARE : (int)roundf(CORE.Window.screenMax.height*scaleDpi.y);
 
-    glfwSetWindowSizeLimits(platform[activeWindowContext].handle, minWidth, minHeight, maxWidth, maxHeight);
+    glfwSetWindowSizeLimits(platform.handle, minWidth, minHeight, maxWidth, maxHeight);
 }
 
 // Set window dimensions
 void SetWindowSize(int width, int height)
 {
-    CORE.Window[activeWindowContext].screen.width = width;
-    CORE.Window[activeWindowContext].screen.height = height;
+    CORE.Window.screen.width = width;
+    CORE.Window.screen.height = height;
 
 #if !defined(__APPLE__)
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI) && !FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE) && (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI) && !FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE) && (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND))
     {
         Vector2 scaleDpi = GetWindowScaleDPI();
         width = (int)roundf((float)width*scaleDpi.x);
@@ -779,7 +785,7 @@ void SetWindowSize(int width, int height)
     }
 #endif
 
-    glfwSetWindowSize(platform[activeWindowContext].handle, width, height);
+    glfwSetWindowSize(platform.handle, width, height);
 }
 
 // Set window opacity, value opacity is between 0.0 and 1.0
@@ -787,13 +793,13 @@ void SetWindowOpacity(float opacity)
 {
     if (opacity >= 1.0f) opacity = 1.0f;
     else if (opacity <= 0.0f) opacity = 0.0f;
-    glfwSetWindowOpacity(platform[activeWindowContext].handle, opacity);
+    glfwSetWindowOpacity(platform.handle, opacity);
 }
 
 // Set window focused
 void SetWindowFocused(void)
 {
-    glfwFocusWindow(platform[activeWindowContext].handle);
+    glfwFocusWindow(platform.handle);
 }
 
 // Get native window handle
@@ -802,30 +808,30 @@ void *GetWindowHandle(void)
     void *handle = NULL;
 
 #if defined(_WIN32)
-    handle = glfwGetWin32Window(platform[activeWindowContext].handle); // Type: HWND
+    handle = glfwGetWin32Window(platform.handle); // Type: HWND
 #elif defined(__linux__)
     #if defined(_GLFW_WAYLAND)
         #if defined(_GLFW_X11)
             int platformID = glfwGetPlatform();
             if (platformID == GLFW_PLATFORM_WAYLAND)
             {
-                handle = (void *)glfwGetWaylandWindow(platform[activeWindowContext].handle); // Type: struct wl_surface*
+                handle = (void *)glfwGetWaylandWindow(platform.handle); // Type: struct wl_surface*
             }
             else
             {
-                platform[activeWindowContext].windowHandleX11 = glfwGetX11Window(platform[activeWindowContext].handle); // Type: Window (unsigned long)
-                handle = &platform[activeWindowContext].windowHandleX11;
+                platform.windowHandleX11 = glfwGetX11Window(platform.handle); // Type: Window (unsigned long)
+                handle = &platform.windowHandleX11;
             }
         #else
-            handle = (void *)glfwGetWaylandWindow(platform[activeWindowContext].handle);
+            handle = (void *)glfwGetWaylandWindow(platform.handle);
         #endif
     #elif defined(_GLFW_X11)
         // Store the window handle locally and return a pointer to the variable instead
-        platform[activeWindowContext].windowHandleX11 = glfwGetX11Window(platform[activeWindowContext].handle);
-        handle = &platform[activeWindowContext].windowHandleX11;
+        platform.windowHandleX11 = glfwGetX11Window(platform.handle);
+        handle = &platform.windowHandleX11;
     #endif
 #elif defined(__APPLE__)
-    handle = (void *)glfwGetCocoaWindow(platform[activeWindowContext].handle); // Type: NSWindow*
+    handle = (void *)glfwGetCocoaWindow(platform.handle); // Type: NSWindow*
 #endif
 
     return handle;
@@ -854,7 +860,7 @@ int GetCurrentMonitor(void)
         if (IsWindowFullscreen())
         {
             // Get the handle of the monitor that the specified window is in full screen on
-            monitor = glfwGetWindowMonitor(platform[activeWindowContext].handle);
+            monitor = glfwGetWindowMonitor(platform.handle);
 
             for (int i = 0; i < monitorCount; i++)
             {
@@ -878,9 +884,9 @@ int GetCurrentMonitor(void)
             int wcx = 0;
             int wcy = 0;
 
-            glfwGetWindowPos(platform[activeWindowContext].handle, &wcx, &wcy);
-            wcx += (int)CORE.Window[activeWindowContext].screen.width/2;
-            wcy += (int)CORE.Window[activeWindowContext].screen.height/2;
+            glfwGetWindowPos(platform.handle, &wcx, &wcy);
+            wcx += (int)CORE.Window.screen.width/2;
+            wcy += (int)CORE.Window.screen.height/2;
 
             for (int i = 0; i < monitorCount; i++)
             {
@@ -1065,8 +1071,8 @@ Vector2 GetWindowPosition(void)
 {
     Vector2 position = { 0 };
     
-    glfwGetWindowPos(platform[activeWindowContext].handle, &CORE.Window[activeWindowContext].position.x, &CORE.Window[activeWindowContext].position.y);
-    position = (Vector2){ (float)CORE.Window[activeWindowContext].position.x, (float)CORE.Window[activeWindowContext].position.y };
+    glfwGetWindowPos(platform.handle, &CORE.Window.position.x, &CORE.Window.position.y);
+    position = (Vector2){ (float)CORE.Window.position.x, (float)CORE.Window.position.y };
 
     return position;
 }
@@ -1075,21 +1081,21 @@ Vector2 GetWindowPosition(void)
 Vector2 GetWindowScaleDPI(void)
 {
     Vector2 scale = { 1.0f, 1.0f };
-    glfwGetWindowContentScale(platform[activeWindowContext].handle, &scale.x, &scale.y);
+    glfwGetWindowContentScale(platform.handle, &scale.x, &scale.y);
     return scale;
 }
 
 // Set clipboard text content
 void SetClipboardText(const char *text)
 {
-    glfwSetClipboardString(platform[activeWindowContext].handle, text);
+    glfwSetClipboardString(platform.handle, text);
 }
 
 // Get clipboard text content
 // NOTE: Returned string is allocated and freed by GLFW
 const char *GetClipboardText(void)
 {
-    return glfwGetClipboardString(platform[activeWindowContext].handle);
+    return glfwGetClipboardString(platform.handle);
 }
 
 // Set clipboard image content
@@ -1140,7 +1146,7 @@ Image GetClipboardImage(void)
     static Atom property = 0;
 
     Display *display = glfwGetX11Display();
-    XID window = glfwGetX11Window(platform[activeWindowContext].handle);
+    XID window = glfwGetX11Window(platform.handle);
 
     // Lazy-load X11 atoms
     if (clipboard == 0)
@@ -1182,7 +1188,7 @@ Image GetClipboardImage(void)
 // Show mouse cursor
 void ShowCursor(void)
 {
-    glfwSetInputMode(platform[activeWindowContext].handle, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+    glfwSetInputMode(platform.handle, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
 
     CORE.Input.Mouse.cursorHidden = false;
 }
@@ -1190,7 +1196,7 @@ void ShowCursor(void)
 // Hide mouse cursor
 void HideCursor(void)
 {
-    glfwSetInputMode(platform[activeWindowContext].handle, GLFW_CURSOR, GLFW_CURSOR_HIDDEN);
+    glfwSetInputMode(platform.handle, GLFW_CURSOR, GLFW_CURSOR_HIDDEN);
 
     CORE.Input.Mouse.cursorHidden = true;
 }
@@ -1198,12 +1204,12 @@ void HideCursor(void)
 // Enable cursor (unlock cursor)
 void EnableCursor(void)
 {
-    glfwSetInputMode(platform[activeWindowContext].handle, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+    glfwSetInputMode(platform.handle, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
 
     // Set cursor position in the middle
-    SetMousePosition(CORE.Window[activeWindowContext].screen.width/2, CORE.Window[activeWindowContext].screen.height/2);
+    SetMousePosition(CORE.Window.screen.width/2, CORE.Window.screen.height/2);
 
-    if (glfwRawMouseMotionSupported()) glfwSetInputMode(platform[activeWindowContext].handle, GLFW_RAW_MOUSE_MOTION, GLFW_FALSE);
+    if (glfwRawMouseMotionSupported()) glfwSetInputMode(platform.handle, GLFW_RAW_MOUSE_MOTION, GLFW_FALSE);
 
     CORE.Input.Mouse.cursorHidden = false;
     CORE.Input.Mouse.cursorLocked = false;
@@ -1213,11 +1219,11 @@ void EnableCursor(void)
 void DisableCursor(void)
 {
     // Reset mouse position within the window area before disabling cursor
-    SetMousePosition(CORE.Window[activeWindowContext].screen.width/2, CORE.Window[activeWindowContext].screen.height/2);
+    SetMousePosition(CORE.Window.screen.width/2, CORE.Window.screen.height/2);
 
-    glfwSetInputMode(platform[activeWindowContext].handle, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+    glfwSetInputMode(platform.handle, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
 
-    if (glfwRawMouseMotionSupported()) glfwSetInputMode(platform[activeWindowContext].handle, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
+    if (glfwRawMouseMotionSupported()) glfwSetInputMode(platform.handle, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
 
     CORE.Input.Mouse.cursorHidden = true;
     CORE.Input.Mouse.cursorLocked = true;
@@ -1226,7 +1232,7 @@ void DisableCursor(void)
 // Swap back buffer with front buffer (screen drawing)
 void SwapScreenBuffer(void)
 {
-    glfwSwapBuffers(platform[activeWindowContext].handle);
+    glfwSwapBuffers(platform.handle);
 }
 
 //----------------------------------------------------------------------------------
@@ -1299,18 +1305,18 @@ void SetMousePosition(int x, int y)
     CORE.Input.Mouse.currentPosition.y = roundf((float)y/scale.y);
 
     // NOTE: emscripten not implemented
-    glfwSetCursorPos(platform[activeWindowContext].handle, CORE.Input.Mouse.currentPosition.x, CORE.Input.Mouse.currentPosition.y);
+    glfwSetCursorPos(platform.handle, CORE.Input.Mouse.currentPosition.x, CORE.Input.Mouse.currentPosition.y);
 }
 
 // Set mouse cursor
 void SetMouseCursor(int cursor)
 {
     CORE.Input.Mouse.cursor = cursor;
-    if (cursor == MOUSE_CURSOR_DEFAULT) glfwSetCursor(platform[activeWindowContext].handle, NULL);
+    if (cursor == MOUSE_CURSOR_DEFAULT) glfwSetCursor(platform.handle, NULL);
     else
     {
         // NOTE: Mapping internal GLFW enum values to MouseCursor enum values
-        glfwSetCursor(platform[activeWindowContext].handle, glfwCreateStandardCursor(0x00036000 + cursor));
+        glfwSetCursor(platform.handle, glfwCreateStandardCursor(0x00036000 + cursor));
     }
 }
 
@@ -1470,21 +1476,21 @@ void PollInputEvents(void)
         }
     }
 
-    CORE.Window[activeWindowContext].resizedLastFrame = false;
+    CORE.Window.resizedLastFrame = false;
 
     if (primaryWindow)
     {
         // Check if all windows are minimized, only then input polling can be paused
         bool allWindowsMinimized = true;
-        for (int i = 0; i < MAX_WINDOWS; i++)
+        for (int id = GetNextWindowContextId(-1); id >= 0; id = GetNextWindowContextId(id))
         {
-            if ((platform[i].handle != NULL) &&
-                !(FLAG_IS_SET(CORE.Window[i].flags, FLAG_WINDOW_MINIMIZED) && !FLAG_IS_SET(CORE.Window[i].flags, FLAG_WINDOW_ALWAYS_RUN))) allWindowsMinimized = false;
+            CoreWindowData *window = GetWindowContextData(id);
+            if (!(FLAG_IS_SET(window->flags, FLAG_WINDOW_MINIMIZED) && !FLAG_IS_SET(window->flags, FLAG_WINDOW_ALWAYS_RUN))) allWindowsMinimized = false;
         }
 
         // NOTE: GLFW events are processed for all windows at once, window callbacks
         // switch to the required window context to update its state
-        if (CORE.Window[activeWindowContext].eventWaiting || allWindowsMinimized)
+        if (CORE.Window.eventWaiting || allWindowsMinimized)
         {
             glfwWaitEvents(); // Wait for in input events before continue (drawing is paused)
             CORE.Time.previous = GetTime();
@@ -1492,10 +1498,10 @@ void PollInputEvents(void)
         else glfwPollEvents(); // Poll input events: keyboard/mouse/window events (callbacks) -> Update keys state
     }
 
-    CORE.Window[activeWindowContext].shouldClose = glfwWindowShouldClose(platform[activeWindowContext].handle);
+    CORE.Window.shouldClose = glfwWindowShouldClose(platform.handle);
 
     // Reset close status for next frame
-    glfwSetWindowShouldClose(platform[activeWindowContext].handle, GLFW_FALSE);
+    glfwSetWindowShouldClose(platform.handle, GLFW_FALSE);
 }
 
 //----------------------------------------------------------------------------------
@@ -1529,9 +1535,9 @@ int InitPlatform(void)
 
     // multi-window: Additional windows share OpenGL objects (textures, buffers, shaders) with existing windows
     GLFWwindow *shareHandle = NULL;
-    for (int i = 0; (i < MAX_WINDOWS) && (shareHandle == NULL); i++)
+    for (int id = GetNextWindowContextId(-1); (id >= 0) && (shareHandle == NULL); id = GetNextWindowContextId(id))
     {
-        if ((i != activeWindowContext) && (platform[i].handle != NULL)) shareHandle = platform[i].handle;
+        if (id != activeWindowContext) shareHandle = ((PlatformData *)GetWindowContextPlatformData(id))->handle;
     }
 
     if (firstWindow)
@@ -1573,35 +1579,35 @@ int InitPlatform(void)
     glfwWindowHint(GLFW_AUTO_ICONIFY, 0);
 
     // Window flags requested before initialization to be applied after initialization
-    unsigned int requestedWindowFlags = CORE.Window[activeWindowContext].flags;
+    unsigned int requestedWindowFlags = CORE.Window.flags;
 
     // Check window creation flags
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIDDEN)) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE); // Visible window
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIDDEN)) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE); // Visible window
     else glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);     // Window initially hidden
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNDECORATED)) glfwWindowHint(GLFW_DECORATED, GLFW_FALSE); // Border and buttons on Window
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNDECORATED)) glfwWindowHint(GLFW_DECORATED, GLFW_FALSE); // Border and buttons on Window
     else glfwWindowHint(GLFW_DECORATED, GLFW_TRUE);   // Decorated window
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_RESIZABLE)) glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE); // Resizable window
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_RESIZABLE)) glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE); // Resizable window
     else glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);  // Avoid window being resizable
 
     // Disable FLAG_WINDOW_MINIMIZED, not supported on initialization
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED)) FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED)) FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MINIMIZED);
 
     // Disable FLAG_WINDOW_MAXIMIZED, not supported on initialization
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED)) FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED)) FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED)) glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED)) glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
     else glfwWindowHint(GLFW_FOCUSED, GLFW_TRUE);
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_TOPMOST)) glfwWindowHint(GLFW_FLOATING, GLFW_TRUE);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_TOPMOST)) glfwWindowHint(GLFW_FLOATING, GLFW_TRUE);
     else glfwWindowHint(GLFW_FLOATING, GLFW_FALSE);
 
     // NOTE: Some GLFW flags are not supported on HTML5
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_TRANSPARENT)) glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, GLFW_TRUE);     // Transparent framebuffer
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_TRANSPARENT)) glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, GLFW_TRUE);     // Transparent framebuffer
     else glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, GLFW_FALSE);  // Opaque framebuffer
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
     {
 #if defined(__APPLE__)
         glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_FALSE);
@@ -1629,10 +1635,10 @@ int InitPlatform(void)
     }
 
     // Mouse passthrough
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MOUSE_PASSTHROUGH)) glfwWindowHint(GLFW_MOUSE_PASSTHROUGH, GLFW_TRUE);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MOUSE_PASSTHROUGH)) glfwWindowHint(GLFW_MOUSE_PASSTHROUGH, GLFW_TRUE);
     else glfwWindowHint(GLFW_MOUSE_PASSTHROUGH, GLFW_FALSE);
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_MSAA_4X_HINT))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_MSAA_4X_HINT))
     {
         // NOTE: MSAA is only enabled for main framebuffer, not user-created FBOs
         TRACELOG(LOG_INFO, "DISPLAY: Trying to enable MSAA x4");
@@ -1693,7 +1699,7 @@ int InitPlatform(void)
     // REF: https://github.com/raysan5/raylib/issues/1554
     glfwSetJoystickCallback(NULL);
 
-    if ((CORE.Window[activeWindowContext].screen.width == 0) || (CORE.Window[activeWindowContext].screen.height == 0)) FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE);
+    if ((CORE.Window.screen.width == 0) || (CORE.Window.screen.height == 0)) FLAG_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
 
     // NOTE: Fullscreen applications default to the primary monitor
     GLFWmonitor *monitor = glfwGetPrimaryMonitor();
@@ -1706,36 +1712,36 @@ int InitPlatform(void)
 
     // Init window in fullscreen mode if requested
     // NOTE: Keeping original screen size for toggle
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE))
     {
         // Set dimensions from monitor
         const GLFWvidmode *mode = glfwGetVideoMode(monitor);
 
         // Default display resolution to that of the current mode
-        CORE.Window[activeWindowContext].display.width = mode->width;
-        CORE.Window[activeWindowContext].display.height = mode->height;
+        CORE.Window.display.width = mode->width;
+        CORE.Window.display.height = mode->height;
 
         // Check if user requested some screen size
-        if ((CORE.Window[activeWindowContext].screen.width == 0) || (CORE.Window[activeWindowContext].screen.height == 0))
+        if ((CORE.Window.screen.width == 0) || (CORE.Window.screen.height == 0))
         {
             // Set some default screen size in case user decides to exit fullscreen mode
-            CORE.Window[activeWindowContext].previousScreen.width = 800;
-            CORE.Window[activeWindowContext].previousScreen.height = 450;
-            CORE.Window[activeWindowContext].previousPosition.x = CORE.Window[activeWindowContext].display.width/2 - 800/2;
-            CORE.Window[activeWindowContext].previousPosition.y = CORE.Window[activeWindowContext].display.height/2 - 450/2;
+            CORE.Window.previousScreen.width = 800;
+            CORE.Window.previousScreen.height = 450;
+            CORE.Window.previousPosition.x = CORE.Window.display.width/2 - 800/2;
+            CORE.Window.previousPosition.y = CORE.Window.display.height/2 - 450/2;
 
             // Set screen width/height to the display width/height
-            if (CORE.Window[activeWindowContext].screen.width == 0) CORE.Window[activeWindowContext].screen.width = CORE.Window[activeWindowContext].display.width;
-            if (CORE.Window[activeWindowContext].screen.height == 0) CORE.Window[activeWindowContext].screen.height = CORE.Window[activeWindowContext].display.height;
+            if (CORE.Window.screen.width == 0) CORE.Window.screen.width = CORE.Window.display.width;
+            if (CORE.Window.screen.height == 0) CORE.Window.screen.height = CORE.Window.display.height;
         }
         else
         {
-            CORE.Window[activeWindowContext].previousScreen = CORE.Window[activeWindowContext].screen;
-            CORE.Window[activeWindowContext].screen = CORE.Window[activeWindowContext].display;
+            CORE.Window.previousScreen = CORE.Window.screen;
+            CORE.Window.screen = CORE.Window.display;
         }
 
-        platform[activeWindowContext].handle = glfwCreateWindow(CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, (CORE.Window[activeWindowContext].title != 0)? CORE.Window[activeWindowContext].title : " ", monitor, shareHandle);
-        if (!platform[activeWindowContext].handle)
+        platform.handle = glfwCreateWindow(CORE.Window.screen.width, CORE.Window.screen.height, (CORE.Window.title != 0)? CORE.Window.title : " ", monitor, shareHandle);
+        if (!platform.handle)
         {
             if (firstWindow) glfwTerminate();
             TRACELOG(LOG_WARNING, "GLFW: Failed to initialize Window");
@@ -1745,8 +1751,8 @@ int InitPlatform(void)
     else
     {
         // Default to at least one pixel in size, as creation with a zero dimension is not allowed
-        if (CORE.Window[activeWindowContext].screen.width == 0) CORE.Window[activeWindowContext].screen.width = 1;
-        if (CORE.Window[activeWindowContext].screen.height == 0) CORE.Window[activeWindowContext].screen.height = 1;
+        if (CORE.Window.screen.width == 0) CORE.Window.screen.width = 1;
+        if (CORE.Window.screen.height == 0) CORE.Window.screen.height = 1;
 
         int workX = 0;
         int workY = 0;
@@ -1759,11 +1765,11 @@ int InitPlatform(void)
         // the taskbar / dockable areas) it won't show up if the window isn't fullscreen
         // NOTE: Some window managers report a workarea that does not overlap the primary monitor
         // (i.e. multi-monitor setups on X11), resulting in a zero/negative size, skip clamping then
-        if ((workWidth > 0) && (CORE.Window[activeWindowContext].screen.width > (unsigned int)workWidth)) CORE.Window[activeWindowContext].screen.width = workWidth;
-        if ((workHeight > 0) && (CORE.Window[activeWindowContext].screen.height > (unsigned int)workHeight)) CORE.Window[activeWindowContext].screen.height = workHeight;
+        if ((workWidth > 0) && (CORE.Window.screen.width > (unsigned int)workWidth)) CORE.Window.screen.width = workWidth;
+        if ((workHeight > 0) && (CORE.Window.screen.height > (unsigned int)workHeight)) CORE.Window.screen.height = workHeight;
 
-        platform[activeWindowContext].handle = glfwCreateWindow(CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, (CORE.Window[activeWindowContext].title != 0)? CORE.Window[activeWindowContext].title : " ", NULL, shareHandle);
-        if (!platform[activeWindowContext].handle)
+        platform.handle = glfwCreateWindow(CORE.Window.screen.width, CORE.Window.screen.height, (CORE.Window.title != 0)? CORE.Window.title : " ", NULL, shareHandle);
+        if (!platform.handle)
         {
             if (firstWindow) glfwTerminate();
             TRACELOG(LOG_WARNING, "GLFW: Failed to initialize Window");
@@ -1783,20 +1789,20 @@ int InitPlatform(void)
             const GLFWvidmode *mode = glfwGetVideoMode(monitor);
 
             // Default display resolution to that of the current mode
-            CORE.Window[activeWindowContext].display.width = mode->width;
-            CORE.Window[activeWindowContext].display.height = mode->height;
+            CORE.Window.display.width = mode->width;
+            CORE.Window.display.height = mode->height;
 
             // Set screen width/height to the display width/height if they are 0
-            if (CORE.Window[activeWindowContext].screen.width == 0) CORE.Window[activeWindowContext].screen.width = CORE.Window[activeWindowContext].display.width;
-            if (CORE.Window[activeWindowContext].screen.height == 0) CORE.Window[activeWindowContext].screen.height = CORE.Window[activeWindowContext].display.height;
+            if (CORE.Window.screen.width == 0) CORE.Window.screen.width = CORE.Window.display.width;
+            if (CORE.Window.screen.height == 0) CORE.Window.screen.height = CORE.Window.display.height;
 
-            glfwSetWindowSize(platform[activeWindowContext].handle, CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height);
+            glfwSetWindowSize(platform.handle, CORE.Window.screen.width, CORE.Window.screen.height);
         }
         else
         {
             // The monitor for the window-manager-created window can not be determined, so it can not be centered
-            glfwDestroyWindow(platform[activeWindowContext].handle);
-            platform[activeWindowContext].handle = NULL;
+            glfwDestroyWindow(platform.handle);
+            platform.handle = NULL;
             if (firstWindow) glfwTerminate();
             TRACELOG(LOG_WARNING, "GLFW: Failed to determine Monitor to center Window");
             return -1;
@@ -1806,20 +1812,20 @@ int InitPlatform(void)
         // AppKit can constrain the requested window size to the visible work area during creation
         int windowWidth = 0;
         int windowHeight = 0;
-        glfwGetWindowSize(platform[activeWindowContext].handle, &windowWidth, &windowHeight);
-        if ((windowWidth > 0) && (windowHeight > 0)) CORE.Window[activeWindowContext].screen = (Size){ windowWidth, windowHeight };
+        glfwGetWindowSize(platform.handle, &windowWidth, &windowHeight);
+        if ((windowWidth > 0) && (windowHeight > 0)) CORE.Window.screen = (Size){ windowWidth, windowHeight };
 #endif
 
         // NOTE: Not considering scale factor now, considered below
-        CORE.Window[activeWindowContext].render.width = CORE.Window[activeWindowContext].screen.width;
-        CORE.Window[activeWindowContext].render.height = CORE.Window[activeWindowContext].screen.height;
+        CORE.Window.render.width = CORE.Window.screen.width;
+        CORE.Window.render.height = CORE.Window.screen.height;
     }
 
-    glfwMakeContextCurrent(platform[activeWindowContext].handle);
+    glfwMakeContextCurrent(platform.handle);
     result = glfwGetError(NULL);
-    if ((result != GLFW_NO_WINDOW_CONTEXT) && (result != GLFW_PLATFORM_ERROR)) CORE.Window[activeWindowContext].ready = true; // Checking context activation
+    if ((result != GLFW_NO_WINDOW_CONTEXT) && (result != GLFW_PLATFORM_ERROR)) CORE.Window.ready = true; // Checking context activation
 
-    if (CORE.Window[activeWindowContext].ready)
+    if (CORE.Window.ready)
     {
         // Setup additional windows configs and register required window size info
 
@@ -1828,25 +1834,25 @@ int InitPlatform(void)
         // Try to enable GPU V-Sync, so frames are limited to screen refresh rate (60Hz -> 60 FPS)
         // NOTE: V-Sync can be enabled by graphic driver configuration, it doesn't need
         // to be activated on web platforms since VSync is enforced there
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_VSYNC_HINT))
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_VSYNC_HINT))
         {
             // WARNING: It seems to hit a critical render path in Intel HD Graphics
             glfwSwapInterval(1);
             TRACELOG(LOG_INFO, "DISPLAY: Trying to enable VSYNC");
         }
 
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI))
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
         {
             // Set screen size to logical pixel size, considering content scaling
             Vector2 scaleDpi = GetWindowScaleDPI();
-            if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE)) scaleDpi = (Vector2){ 1.0f, 1.0f };
+            if (FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE)) scaleDpi = (Vector2){ 1.0f, 1.0f };
 
-            CORE.Window[activeWindowContext].render.width = (int)roundf(CORE.Window[activeWindowContext].screen.width*scaleDpi.x);
-            CORE.Window[activeWindowContext].render.height = (int)roundf(CORE.Window[activeWindowContext].screen.height*scaleDpi.y);
+            CORE.Window.render.width = (int)roundf(CORE.Window.screen.width*scaleDpi.x);
+            CORE.Window.render.height = (int)roundf(CORE.Window.screen.height*scaleDpi.y);
             //TRACELOG(LOG_INFO, "DPI SCALING: %.2f, %.2f", scaleDpi.x, scaleDpi.y);
 
             // Screen scaling matrix is required in case desired screen area is different from display area
-            CORE.Window[activeWindowContext].screenScale = MatrixScale(scaleDpi.x, scaleDpi.y, 1.0f);
+            CORE.Window.screenScale = MatrixScale(scaleDpi.x, scaleDpi.y, 1.0f);
 
             // NOTE: On APPLE platforms system manage window and input scaling
             // Framebuffer scaling is activated with: glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_TRUE);
@@ -1858,10 +1864,10 @@ int InitPlatform(void)
                 // instead of resizing the window (which would double-scale)
                 int fbWidth = 0;
                 int fbHeight = 0;
-                glfwGetFramebufferSize(platform[activeWindowContext].handle, &fbWidth, &fbHeight);
+                glfwGetFramebufferSize(platform.handle, &fbWidth, &fbHeight);
 
-                CORE.Window[activeWindowContext].render.width = fbWidth;
-                CORE.Window[activeWindowContext].render.height = fbHeight;
+                CORE.Window.render.width = fbWidth;
+                CORE.Window.render.height = fbHeight;
             }
             else
             {
@@ -1869,21 +1875,21 @@ int InitPlatform(void)
                 SetMouseScale(1.0f/scaleDpi.x, 1.0f/scaleDpi.y);
 
                 // Force window size (and framebuffer) refresh
-                glfwSetWindowSize(platform[activeWindowContext].handle, CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
+                glfwSetWindowSize(platform.handle, CORE.Window.render.width, CORE.Window.render.height);
             }
 #endif
         }
-        else CORE.Window[activeWindowContext].render = CORE.Window[activeWindowContext].screen;
+        else CORE.Window.render = CORE.Window.screen;
 
         // Current active framebuffer size is main framebuffer size
-        CORE.Window[activeWindowContext].currentFbo = CORE.Window[activeWindowContext].render;
+        CORE.Window.currentFbo = CORE.Window.render;
 
         TRACELOG(LOG_INFO, "DISPLAY: Device initialized successfully %s",
-            FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI)? "(HighDPI)" : "");
-        TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window[activeWindowContext].display.width, CORE.Window[activeWindowContext].display.height);
-        TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height);
-        TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
-        TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window[activeWindowContext].renderOffset.x, CORE.Window[activeWindowContext].renderOffset.y);
+            FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI)? "(HighDPI)" : "");
+        TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window.display.width, CORE.Window.display.height);
+        TRACELOG(LOG_INFO, "    > Screen size:  %i x %i", CORE.Window.screen.width, CORE.Window.screen.height);
+        TRACELOG(LOG_INFO, "    > Render size:  %i x %i", CORE.Window.render.width, CORE.Window.render.height);
+        TRACELOG(LOG_INFO, "    > Viewport offsets: %i, %i", CORE.Window.renderOffset.x, CORE.Window.renderOffset.y);
         //TRACELOG(LOG_INFO, "    > Content Scaling: %.2f, %.2f", scaleDpi.x, scaleDpi.y);
 
         // Try to center window on screen but avoiding window-bar outside of screen
@@ -1903,20 +1909,20 @@ int InitPlatform(void)
 
         // Center window into current monitor
     #if defined(__APPLE__)
-        CORE.Window[activeWindowContext].position.x = monitorX + (monitorWidth - (int)CORE.Window[activeWindowContext].screen.width)/2;
-        CORE.Window[activeWindowContext].position.y = monitorY + (monitorHeight - (int)CORE.Window[activeWindowContext].screen.height)/2;
+        CORE.Window.position.x = monitorX + (monitorWidth - (int)CORE.Window.screen.width)/2;
+        CORE.Window.position.y = monitorY + (monitorHeight - (int)CORE.Window.screen.height)/2;
     #else
-        CORE.Window[activeWindowContext].position.x = monitorX + (monitorWidth - (int)CORE.Window[activeWindowContext].render.width)/2;
-        CORE.Window[activeWindowContext].position.y = monitorY + (monitorHeight - (int)CORE.Window[activeWindowContext].render.height)/2;
+        CORE.Window.position.x = monitorX + (monitorWidth - (int)CORE.Window.render.width)/2;
+        CORE.Window.position.y = monitorY + (monitorHeight - (int)CORE.Window.render.height)/2;
     #endif
-        SetWindowPosition(CORE.Window[activeWindowContext].position.x, CORE.Window[activeWindowContext].position.y);
+        SetWindowPosition(CORE.Window.position.x, CORE.Window.position.y);
 
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED)) MinimizeWindow();
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED)) MinimizeWindow();
     }
     else
     {
-        glfwDestroyWindow(platform[activeWindowContext].handle);
-        platform[activeWindowContext].handle = NULL;
+        glfwDestroyWindow(platform.handle);
+        platform.handle = NULL;
         if (firstWindow) glfwTerminate();
         TRACELOG(LOG_FATAL, "PLATFORM: Failed to initialize graphics device");
         return -1;
@@ -1933,24 +1939,24 @@ int InitPlatform(void)
     // Initialize input events callbacks
     //----------------------------------------------------------------------------
     // Set window callback events
-    glfwSetWindowSizeCallback(platform[activeWindowContext].handle, WindowSizeCallback); // NOTE: Resizing is not enabled by default
-    glfwSetFramebufferSizeCallback(platform[activeWindowContext].handle, FramebufferSizeCallback);
-    glfwSetWindowPosCallback(platform[activeWindowContext].handle, WindowPosCallback);
-    glfwSetWindowMaximizeCallback(platform[activeWindowContext].handle, WindowMaximizeCallback);
-    glfwSetWindowIconifyCallback(platform[activeWindowContext].handle, WindowIconifyCallback);
-    glfwSetWindowFocusCallback(platform[activeWindowContext].handle, WindowFocusCallback);
-    glfwSetDropCallback(platform[activeWindowContext].handle, WindowDropCallback);
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI)) glfwSetWindowContentScaleCallback(platform[activeWindowContext].handle, WindowContentScaleCallback);
+    glfwSetWindowSizeCallback(platform.handle, WindowSizeCallback); // NOTE: Resizing is not enabled by default
+    glfwSetFramebufferSizeCallback(platform.handle, FramebufferSizeCallback);
+    glfwSetWindowPosCallback(platform.handle, WindowPosCallback);
+    glfwSetWindowMaximizeCallback(platform.handle, WindowMaximizeCallback);
+    glfwSetWindowIconifyCallback(platform.handle, WindowIconifyCallback);
+    glfwSetWindowFocusCallback(platform.handle, WindowFocusCallback);
+    glfwSetDropCallback(platform.handle, WindowDropCallback);
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI)) glfwSetWindowContentScaleCallback(platform.handle, WindowContentScaleCallback);
 
     // Set input callback events
-    glfwSetKeyCallback(platform[activeWindowContext].handle, KeyCallback);
-    glfwSetCharCallback(platform[activeWindowContext].handle, CharCallback);
-    glfwSetMouseButtonCallback(platform[activeWindowContext].handle, MouseButtonCallback);
-    glfwSetCursorPosCallback(platform[activeWindowContext].handle, MouseCursorPosCallback); // Track mouse position changes
-    glfwSetScrollCallback(platform[activeWindowContext].handle, MouseScrollCallback);
-    glfwSetCursorEnterCallback(platform[activeWindowContext].handle, CursorEnterCallback);
+    glfwSetKeyCallback(platform.handle, KeyCallback);
+    glfwSetCharCallback(platform.handle, CharCallback);
+    glfwSetMouseButtonCallback(platform.handle, MouseButtonCallback);
+    glfwSetCursorPosCallback(platform.handle, MouseCursorPosCallback); // Track mouse position changes
+    glfwSetScrollCallback(platform.handle, MouseScrollCallback);
+    glfwSetCursorEnterCallback(platform.handle, CursorEnterCallback);
     glfwSetJoystickCallback(JoystickCallback);
-    glfwSetInputMode(platform[activeWindowContext].handle, GLFW_LOCK_KEY_MODS, GLFW_TRUE); // Enable lock keys modifiers (CAPS, NUM)
+    glfwSetInputMode(platform.handle, GLFW_LOCK_KEY_MODS, GLFW_TRUE); // Enable lock keys modifiers (CAPS, NUM)
 
     platformWindowCount++;
 
@@ -2010,10 +2016,10 @@ int InitPlatform(void)
 // NOTE: Closes the active window, GLFW is terminated with the last window
 void ClosePlatform(void)
 {
-    if (platform[activeWindowContext].handle == NULL) return;
+    if (platform.handle == NULL) return;
 
-    glfwDestroyWindow(platform[activeWindowContext].handle);
-    platform[activeWindowContext].handle = NULL;
+    glfwDestroyWindow(platform.handle);
+    platform.handle = NULL;
     platformWindowCount--;
 
     if (platformWindowCount > 0) return;
@@ -2034,15 +2040,15 @@ static bool SupportMultiWindow(void)
 // multi-window: Make the active window graphics context current
 static void ActivatePlatformContext(void)
 {
-    if (platform[activeWindowContext].handle != NULL) glfwMakeContextCurrent(platform[activeWindowContext].handle);
+    if (platform.handle != NULL) glfwMakeContextCurrent(platform.handle);
 }
 
 // multi-window: Get window context id from GLFW window handle, -1 if not found
 static int GetWindowIdFromHandle(GLFWwindow *window)
 {
-    for (int i = 0; i < MAX_WINDOWS; i++)
+    for (int id = GetNextWindowContextId(-1); id >= 0; id = GetNextWindowContextId(id))
     {
-        if ((platform[i].handle != NULL) && (platform[i].handle == window)) return i;
+        if (((PlatformData *)GetWindowContextPlatformData(id))->handle == window) return id;
     }
 
     return -1;
@@ -2083,42 +2089,42 @@ static void FramebufferSizeCallback(GLFWwindow *window, int width, int height)
     int previousContext = SwitchWindowContext(windowId, true);
 
     // Reset viewport and projection matrix for new size
-    // NOTE: Stores current render size: CORE.Window[activeWindowContext].render
+    // NOTE: Stores current render size: CORE.Window.render
     SetupViewport(width, height);
 
     // Set render size
-    CORE.Window[activeWindowContext].render.width = width;
-    CORE.Window[activeWindowContext].render.height = height;
-    CORE.Window[activeWindowContext].currentFbo = CORE.Window[activeWindowContext].render;
-    CORE.Window[activeWindowContext].resizedLastFrame = true;
+    CORE.Window.render.width = width;
+    CORE.Window.render.height = height;
+    CORE.Window.currentFbo = CORE.Window.render;
+    CORE.Window.resizedLastFrame = true;
 
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_FULLSCREEN_MODE))
+    if (FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE))
     {
         // On fullscreen mode, strategy is ignoring high-dpi and
         // use the all available display size
 
         // Set screen size to render size (physical pixel size)
-        CORE.Window[activeWindowContext].screen.width = width;
-        CORE.Window[activeWindowContext].screen.height = height;
-        CORE.Window[activeWindowContext].screenScale = MatrixScale(1.0f, 1.0f, 1.0f);
+        CORE.Window.screen.width = width;
+        CORE.Window.screen.height = height;
+        CORE.Window.screenScale = MatrixScale(1.0f, 1.0f, 1.0f);
         SetMouseScale(1.0f, 1.0f);
 
         // On Wayland with GLFW_SCALE_FRAMEBUFFER, the framebuffer is still scaled in fullscreen, use logical window size as screen and apply screenScale
 #if defined(_GLFW_WAYLAND) && !defined(_GLFW_X11)
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI))
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
         {
             int winWidth = 0;
             int winHeight = 0;
-            glfwGetWindowSize(platform[activeWindowContext].handle, &winWidth, &winHeight);
+            glfwGetWindowSize(platform.handle, &winWidth, &winHeight);
 
             if ((winWidth != width) || (winHeight != height))
             {
-                CORE.Window[activeWindowContext].screen.width = winWidth;
-                CORE.Window[activeWindowContext].screen.height = winHeight;
+                CORE.Window.screen.width = winWidth;
+                CORE.Window.screen.height = winHeight;
                 float scaleX = (float)width/winWidth;
                 float scaleY = (float)height/winHeight;
 
-                CORE.Window[activeWindowContext].screenScale = MatrixScale(scaleX, scaleY, 1.0f);
+                CORE.Window.screenScale = MatrixScale(scaleX, scaleY, 1.0f);
             }
         }
 #endif
@@ -2126,13 +2132,13 @@ static void FramebufferSizeCallback(GLFWwindow *window, int width, int height)
     else // Window mode (including borderless window)
     {
         // Check if render size was actually scaled for high-dpi
-        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_HIGHDPI))
+        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
         {
             // Set screen size to logical pixel size, considering content scaling
             Vector2 scaleDpi = GetWindowScaleDPI();
-            CORE.Window[activeWindowContext].screen.width = (int)roundf((float)width/scaleDpi.x);
-            CORE.Window[activeWindowContext].screen.height = (int)roundf((float)height/scaleDpi.y);
-            CORE.Window[activeWindowContext].screenScale = MatrixScale(scaleDpi.x, scaleDpi.y, 1.0f);
+            CORE.Window.screen.width = (int)roundf((float)width/scaleDpi.x);
+            CORE.Window.screen.height = (int)roundf((float)height/scaleDpi.y);
+            CORE.Window.screenScale = MatrixScale(scaleDpi.x, scaleDpi.y, 1.0f);
 #if !defined(__APPLE__) && !defined(_GLFW_WAYLAND)
             // On macOS and Linux-Wayland, mouse coords are already in logical space
             SetMouseScale(1.0f/scaleDpi.x, 1.0f/scaleDpi.y);
@@ -2141,8 +2147,8 @@ static void FramebufferSizeCallback(GLFWwindow *window, int width, int height)
         else
         {
             // Set screen size to render size (physical pixel size)
-            CORE.Window[activeWindowContext].screen.width = width;
-            CORE.Window[activeWindowContext].screen.height = height;
+            CORE.Window.screen.width = width;
+            CORE.Window.screen.height = height;
         }
     }
 
@@ -2162,13 +2168,13 @@ static void WindowContentScaleCallback(GLFWwindow *window, float scalex, float s
 
     //TRACELOG(LOG_INFO, "GLFW3: Window content scale changed, scale: [%.2f,%.2f]", scalex, scaley);
 
-    CORE.Window[activeWindowContext].render.width = (int)roundf((float)CORE.Window[activeWindowContext].screen.width*scalex);
-    CORE.Window[activeWindowContext].render.height = (int)roundf((float)CORE.Window[activeWindowContext].screen.height*scaley);
-    CORE.Window[activeWindowContext].currentFbo = CORE.Window[activeWindowContext].render;
+    CORE.Window.render.width = (int)roundf((float)CORE.Window.screen.width*scalex);
+    CORE.Window.render.height = (int)roundf((float)CORE.Window.screen.height*scaley);
+    CORE.Window.currentFbo = CORE.Window.render;
 
     // NOTE: On APPLE platforms system should manage window/input scaling and also framebuffer scaling
     // Framebuffer scaling is activated with: glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_TRUE);
-    CORE.Window[activeWindowContext].screenScale = MatrixScale(scalex, scaley, 1.0f);
+    CORE.Window.screenScale = MatrixScale(scalex, scaley, 1.0f);
 
 #if !defined(__APPLE__) && !defined(_GLFW_WAYLAND)
     // On macOS and Linux-Wayland, mouse coords are already in logical space
@@ -2187,8 +2193,8 @@ static void WindowPosCallback(GLFWwindow *window, int x, int y)
     int previousContext = SwitchWindowContext(windowId, false);
 
     // Set current window position
-    CORE.Window[activeWindowContext].position.x = x;
-    CORE.Window[activeWindowContext].position.y = y;
+    CORE.Window.position.x = x;
+    CORE.Window.position.y = y;
 
     SwitchWindowContext(previousContext, false);
 }
@@ -2201,8 +2207,8 @@ static void WindowIconifyCallback(GLFWwindow *window, int iconified)
     if (windowId < 0) return;
     int previousContext = SwitchWindowContext(windowId, false);
 
-    if (iconified) FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED);   // The window was iconified
-    else FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MINIMIZED);           // The window was restored
+    if (iconified) FLAG_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED);   // The window was iconified
+    else FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MINIMIZED);           // The window was restored
 
     SwitchWindowContext(previousContext, false);
 }
@@ -2215,8 +2221,8 @@ static void WindowMaximizeCallback(GLFWwindow *window, int maximized)
     if (windowId < 0) return;
     int previousContext = SwitchWindowContext(windowId, false);
 
-    if (maximized) FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);  // The window was maximized
-    else FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_MAXIMIZED);          // The window was restored
+    if (maximized) FLAG_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);  // The window was maximized
+    else FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED);          // The window was restored
 
     SwitchWindowContext(previousContext, false);
 }
@@ -2229,8 +2235,8 @@ static void WindowFocusCallback(GLFWwindow *window, int focused)
     if (windowId < 0) return;
     int previousContext = SwitchWindowContext(windowId, false);
 
-    if (focused) FLAG_CLEAR(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED);    // The window was focused
-    else FLAG_SET(CORE.Window[activeWindowContext].flags, FLAG_WINDOW_UNFOCUSED);          // The window lost focus
+    if (focused) FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);    // The window was focused
+    else FLAG_SET(CORE.Window.flags, FLAG_WINDOW_UNFOCUSED);          // The window lost focus
 
     SwitchWindowContext(previousContext, false);
 }
@@ -2246,24 +2252,24 @@ static void WindowDropCallback(GLFWwindow *window, int count, const char **paths
     if (count > 0)
     {
         // In case previous dropped filepaths have not been freed, free them
-        if (CORE.Window[activeWindowContext].dropFileCount > 0)
+        if (CORE.Window.dropFileCount > 0)
         {
-            for (unsigned int i = 0; i < CORE.Window[activeWindowContext].dropFileCount; i++) RL_FREE(CORE.Window[activeWindowContext].dropFilepaths[i]);
+            for (unsigned int i = 0; i < CORE.Window.dropFileCount; i++) RL_FREE(CORE.Window.dropFilepaths[i]);
 
-            RL_FREE(CORE.Window[activeWindowContext].dropFilepaths);
+            RL_FREE(CORE.Window.dropFilepaths);
 
-            CORE.Window[activeWindowContext].dropFileCount = 0;
-            CORE.Window[activeWindowContext].dropFilepaths = NULL;
+            CORE.Window.dropFileCount = 0;
+            CORE.Window.dropFilepaths = NULL;
         }
 
         // WARNING: Paths are freed by GLFW when the callback returns, keeping an internal copy
-        CORE.Window[activeWindowContext].dropFileCount = count;
-        CORE.Window[activeWindowContext].dropFilepaths = (char **)RL_CALLOC(CORE.Window[activeWindowContext].dropFileCount, sizeof(char *));
+        CORE.Window.dropFileCount = count;
+        CORE.Window.dropFilepaths = (char **)RL_CALLOC(CORE.Window.dropFileCount, sizeof(char *));
 
-        for (unsigned int i = 0; i < CORE.Window[activeWindowContext].dropFileCount; i++)
+        for (unsigned int i = 0; i < CORE.Window.dropFileCount; i++)
         {
-            CORE.Window[activeWindowContext].dropFilepaths[i] = (char *)RL_CALLOC(MAX_FILEPATH_LENGTH, sizeof(char));
-            snprintf(CORE.Window[activeWindowContext].dropFilepaths[i], MAX_FILEPATH_LENGTH, "%s", paths[i]);
+            CORE.Window.dropFilepaths[i] = (char *)RL_CALLOC(MAX_FILEPATH_LENGTH, sizeof(char));
+            snprintf(CORE.Window.dropFilepaths[i], MAX_FILEPATH_LENGTH, "%s", paths[i]);
         }
     }
 
@@ -2297,9 +2303,10 @@ static void KeyCallback(GLFWwindow *window, int key, int scancode, int action, i
     // multi-window: Exit key sets close state on all windows
     if ((key == CORE.Input.Keyboard.exitKey) && (action == GLFW_PRESS))
     {
-        for (int i = 0; i < MAX_WINDOWS; i++)
+        for (int id = GetNextWindowContextId(-1); id >= 0; id = GetNextWindowContextId(id))
         {
-            if (platform[i].handle != NULL) glfwSetWindowShouldClose(platform[i].handle, GLFW_TRUE);
+            GLFWwindow *handle = ((PlatformData *)GetWindowContextPlatformData(id))->handle;
+            if (handle != NULL) glfwSetWindowShouldClose(handle, GLFW_TRUE);
         }
     }
 }
@@ -2348,7 +2355,7 @@ static void MouseButtonCallback(GLFWwindow *window, int button, int action, int 
     // Register touch points position, only one point registered
     gestureEvent.position[0] = GetMousePosition();
 
-    // Normalize gestureEvent.position[0] for CORE.Window[activeWindowContext].screen.width and CORE.Window[activeWindowContext].screen.height
+    // Normalize gestureEvent.position[0] for CORE.Window.screen.width and CORE.Window.screen.height
     gestureEvent.position[0].x /= (float)GetScreenWidth();
     gestureEvent.position[0].y /= (float)GetScreenHeight();
 
@@ -2379,7 +2386,7 @@ static void MouseCursorPosCallback(GLFWwindow *window, double x, double y)
     // Register touch points position, only one point registered
     gestureEvent.position[0] = CORE.Input.Touch.position[0];
 
-    // Normalize gestureEvent.position[0] for CORE.Window[activeWindowContext].screen.width and CORE.Window[activeWindowContext].screen.height
+    // Normalize gestureEvent.position[0] for CORE.Window.screen.width and CORE.Window.screen.height
     gestureEvent.position[0].x /= (float)GetScreenWidth();
     gestureEvent.position[0].y /= (float)GetScreenHeight();
 
