@@ -32,7 +32,7 @@ typedef struct WindowInfo
     int contextId;
 
     // the texture we want to draw.
-    // note that each context has it's own set of textures, a texture is only valid in the contet it was created in
+    // note that all window contexts share textures, shaders and models, so the same texture can be used by every window
     Texture2D texture;
 
     // where we want draw our thing
@@ -101,14 +101,16 @@ int main(void)
     // target FPS is a global setting, it can be set from any window context
     SetTargetFPS(60);               // Set our game to run at 60 frames-per-second
     
-    // load the texture we want to draw. Every context has it's own set of textures and texture IDs. so you must load them for each context.
-    window1.texture = LoadTexture("resources/wabbit_alpha.png");
-
+    // load the texture we want to draw, only once. Window contexts share textures, shaders and models,
+    // so a texture loaded in any window can be drawn in all the other windows
+    // NOTE: Render textures are the exception: they can be drawn anywhere, but only rendered into (BeginTextureMode)
+    // on the window that loaded them
+    Texture2D wabbit = LoadTexture("resources/wabbit_alpha.png");
+    window1.texture = wabbit;
+    window2.texture = wabbit;
 
     // Setup window 2
     SetActiveWindowContext(window2.contextId);
-    // load the texture for window 2, even though this is the same texture file we used in window 1, we have to reload it for context 2.
-    window2.texture = LoadTexture("resources/wabbit_alpha.png");
 
     SetWindowPosition(820, (int)GetWindowPosition().y);
     //--------------------------------------------------------------------------------------
@@ -144,8 +146,8 @@ int main(void)
             // do we want to close this window
             if (WindowShouldClose())
             {
-                // we need to unload this texture before we kill the context
-                UnloadTexture(window2.texture);
+                // shared resources must be unloaded before the last window is closed
+                if (!window1.open) UnloadTexture(wabbit);
                 CloseWindow();
                 window2.open = false;
             }
@@ -173,8 +175,8 @@ int main(void)
             // do we want to close this window
             if (WindowShouldClose())
             {
-                // we need to unload this texture before we kill the context
-                UnloadTexture(window1.texture);
+                // shared resources must be unloaded before the last window is closed
+                if (!window2.open) UnloadTexture(wabbit);
                 CloseWindow();
                 window1.open = false;
             }

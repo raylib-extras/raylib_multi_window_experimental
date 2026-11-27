@@ -1527,6 +1527,13 @@ int InitPlatform(void)
     bool firstWindow = (platformWindowCount == 0);
     int result = GLFW_TRUE;
 
+    // multi-window: Additional windows share OpenGL objects (textures, buffers, shaders) with existing windows
+    GLFWwindow *shareHandle = NULL;
+    for (int i = 0; (i < MAX_WINDOWS) && (shareHandle == NULL); i++)
+    {
+        if ((i != activeWindowContext) && (platform[i].handle != NULL)) shareHandle = platform[i].handle;
+    }
+
     if (firstWindow)
     {
         glfwSetErrorCallback(ErrorCallback);
@@ -1727,7 +1734,7 @@ int InitPlatform(void)
             CORE.Window[activeWindowContext].screen = CORE.Window[activeWindowContext].display;
         }
 
-        platform[activeWindowContext].handle = glfwCreateWindow(CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, (CORE.Window[activeWindowContext].title != 0)? CORE.Window[activeWindowContext].title : " ", monitor, NULL);
+        platform[activeWindowContext].handle = glfwCreateWindow(CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, (CORE.Window[activeWindowContext].title != 0)? CORE.Window[activeWindowContext].title : " ", monitor, shareHandle);
         if (!platform[activeWindowContext].handle)
         {
             if (firstWindow) glfwTerminate();
@@ -1755,7 +1762,7 @@ int InitPlatform(void)
         if ((workWidth > 0) && (CORE.Window[activeWindowContext].screen.width > (unsigned int)workWidth)) CORE.Window[activeWindowContext].screen.width = workWidth;
         if ((workHeight > 0) && (CORE.Window[activeWindowContext].screen.height > (unsigned int)workHeight)) CORE.Window[activeWindowContext].screen.height = workHeight;
 
-        platform[activeWindowContext].handle = glfwCreateWindow(CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, (CORE.Window[activeWindowContext].title != 0)? CORE.Window[activeWindowContext].title : " ", NULL, NULL);
+        platform[activeWindowContext].handle = glfwCreateWindow(CORE.Window[activeWindowContext].screen.width, CORE.Window[activeWindowContext].screen.height, (CORE.Window[activeWindowContext].title != 0)? CORE.Window[activeWindowContext].title : " ", NULL, shareHandle);
         if (!platform[activeWindowContext].handle)
         {
             if (firstWindow) glfwTerminate();

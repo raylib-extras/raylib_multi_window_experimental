@@ -322,9 +322,6 @@ typedef struct CoreData {
 
         char **dropFilepaths;               // Store dropped files paths pointers (provided by GLFW)
         unsigned int dropFileCount;         // Count dropped files strings
-
-        Texture2D shapesTexture;            // multi-window: Shapes texture for this window context (textures are per-context)
-        Rectangle shapesTextureRec;         // multi-window: Shapes texture source rectangle for this window context
     } Window[MAX_WINDOWS];             // multi-window: one entry per window
     struct {
         const char *basePath;               // Base path for data storage
@@ -584,28 +581,12 @@ static int SwitchWindowContext(int windowId, bool graphics)
 
     if ((windowId < 0) || (windowId >= MAX_WINDOWS) || (windowId == activeWindowContext)) return previousContext;
 
-#if SUPPORT_MODULE_RSHAPES
-    // Store shapes texture for current window, textures are not shared between contexts
-    if (graphics && CORE.Window[activeWindowContext].ready)
-    {
-        CORE.Window[activeWindowContext].shapesTexture = GetShapesTexture();
-        CORE.Window[activeWindowContext].shapesTextureRec = GetShapesTextureRectangle();
-    }
-#endif
-
     activeWindowContext = windowId;
 
     if (graphics)
     {
         ActivatePlatformContext();
         rlSetActiveContext(activeWindowContext);
-
-#if SUPPORT_MODULE_RSHAPES
-        if (CORE.Window[activeWindowContext].ready && (CORE.Window[activeWindowContext].shapesTexture.id > 0))
-        {
-            SetShapesTexture(CORE.Window[activeWindowContext].shapesTexture, CORE.Window[activeWindowContext].shapesTextureRec);
-        }
-#endif
     }
 
     return previousContext;
@@ -735,15 +716,6 @@ int InitWindowPro(int width, int height, const char *title, unsigned int flags)
 
     bool firstWindow = (windowCount == 0);
 
-#if SUPPORT_MODULE_RSHAPES
-    // Store shapes texture of current window, restored when switching back to it
-    if (!firstWindow)
-    {
-        CORE.Window[activeWindowContext].shapesTexture = GetShapesTexture();
-        CORE.Window[activeWindowContext].shapesTextureRec = GetShapesTextureRectangle();
-    }
-#endif
-
     // Switch to the new window context
     // NOTE: Platform graphics context is made current by InitPlatform() when created
     int previousContext = SwitchWindowContext(windowId, false);
@@ -859,39 +831,38 @@ int InitWindowPro(int width, int height, const char *title, unsigned int flags)
     // Setup default viewport
     SetupViewport(CORE.Window[activeWindowContext].render.width, CORE.Window[activeWindowContext].render.height);
 
+    // multi-window: Window contexts share graphics objects, default font and shapes texture
+    // are only set up with the first window and shared by all windows
+    if (firstWindow)
+    {
 #if SUPPORT_MODULE_RTEXT
-    // Load default font
-    // WARNING: External function: Module required: rtext
-    LoadFontDefault();
+        // Load default font
+        // WARNING: External function: Module required: rtext
+        LoadFontDefault();
     #if SUPPORT_MODULE_RSHAPES
-    // Set font white rectangle for shapes drawing, so shapes and text can be batched together
-    // WARNING: rshapes module is required, if not available, default internal white rectangle is used
-    Rectangle rec = GetFontDefault().recs[95];
-    if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_MSAA_4X_HINT))
-    {
-        // NOTE: Try to maximize rec padding to avoid pixel bleeding on MSAA filtering
-        SetShapesTexture(GetFontDefault().texture, (Rectangle){ rec.x + 2, rec.y + 2, 1, 1 });
-    }
-    else
-    {
-        // NOTE: Set up a 1px padding on char rectangle to avoid pixel bleeding
-        SetShapesTexture(GetFontDefault().texture, (Rectangle){ rec.x + 1, rec.y + 1, rec.width - 2, rec.height - 2 });
-    }
+        // Set font white rectangle for shapes drawing, so shapes and text can be batched together
+        // WARNING: rshapes module is required, if not available, default internal white rectangle is used
+        Rectangle rec = GetFontDefault().recs[95];
+        if (FLAG_IS_SET(CORE.Window[activeWindowContext].flags, FLAG_MSAA_4X_HINT))
+        {
+            // NOTE: Try to maximize rec padding to avoid pixel bleeding on MSAA filtering
+            SetShapesTexture(GetFontDefault().texture, (Rectangle){ rec.x + 2, rec.y + 2, 1, 1 });
+        }
+        else
+        {
+            // NOTE: Set up a 1px padding on char rectangle to avoid pixel bleeding
+            SetShapesTexture(GetFontDefault().texture, (Rectangle){ rec.x + 1, rec.y + 1, rec.width - 2, rec.height - 2 });
+        }
     #endif
 #else
     #if SUPPORT_MODULE_RSHAPES
-    // Set default texture and rectangle to be used for shapes drawing
-    // NOTE: rlgl default texture is a 1x1 pixel UNCOMPRESSED_R8G8B8A8
-    Texture2D texture = { rlGetTextureIdDefault(), 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 };
-    SetShapesTexture(texture, (Rectangle){ 0.0f, 0.0f, 1.0f, 1.0f });    // WARNING: Module required: rshapes
+        // Set default texture and rectangle to be used for shapes drawing
+        // NOTE: rlgl default texture is a 1x1 pixel UNCOMPRESSED_R8G8B8A8
+        Texture2D texture = { rlGetTextureIdDefault(), 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 };
+        SetShapesTexture(texture, (Rectangle){ 0.0f, 0.0f, 1.0f, 1.0f });    // WARNING: Module required: rshapes
     #endif
 #endif
-
-#if SUPPORT_MODULE_RSHAPES
-    // Store this window shapes texture, restored when switching back to this window context
-    CORE.Window[activeWindowContext].shapesTexture = GetShapesTexture();
-    CORE.Window[activeWindowContext].shapesTextureRec = GetShapesTextureRectangle();
-#endif
+    }
 
     CORE.Window[activeWindowContext].shouldClose = false;
 
@@ -920,8 +891,15 @@ void CloseWindow(void)
 {
     if (!CORE.Window[activeWindowContext].ready) return;
 
+    // multi-window: Default font is shared by all windows, only unloaded with the last window
+    bool lastWindow = true;
+    for (int i = 0; i < MAX_WINDOWS; i++)
+    {
+        if ((i != activeWindowContext) && CORE.Window[i].ready) lastWindow = false;
+    }
+
 #if SUPPORT_MODULE_RTEXT
-    UnloadFontDefault();        // WARNING: Module required: rtext
+    if (lastWindow) UnloadFontDefault();        // WARNING: Module required: rtext
 #endif
 
     rlglClose();                // De-init rlgl

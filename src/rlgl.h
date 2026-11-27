@@ -1121,32 +1121,76 @@ static int rlActiveContext = 0;         // multi-window: Active context id
 static int rlContextCount = 0;          // multi-window: Number of initialized contexts (rlglInit() calls without rlglClose())
 
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
-// multi-window: Linked list of rlgl internal state, one per context
+// multi-window: Contexts are expected to share objects (textures, buffers, shaders, renderbuffers),
+// but container objects (VAOs, FBOs) are never shared between OpenGL contexts
+// To support those objects, VAO and FBO ids returned by rlgl are tagged with the owner context:
+//   - Bits 0..23: OpenGL object id
+//   - Bits 24..31: Owner context tag (0 when only one context exists, so single context ids are plain OpenGL ids)
+// VAOs used on a non-owner context fall back to a context scratch VAO (rlEnableVertexArray() returns false),
+// FBOs can only be used on the owner context, unloading them from another context is deferred to the owner
+#define RL_CONTEXT_TAG_SHIFT            24
+#define RL_CONTEXT_OBJECT_MASK  0x00ffffff
+#define RL_CONTEXT_MAX_TAGS            256
+#define RL_CONTEXT_MAX_PENDING          64      // Maximum number of deferred object deletions per context
+
+// Linked list of rlgl internal state, one per context
 // NOTE: List nodes are never moved in memory, so internal pointers to RLGL members stay valid
 typedef struct rlglDataItem {
     int contextId;                      // Context id
+    unsigned int tag;                   // Context tag, used to tag VAO/FBO ids owned by this context
     rlglData data;                      // Context rlgl state
+    unsigned int scratchVaoId;          // VAO used to draw VAO objects owned by other contexts
+    unsigned int pendingVaos[RL_CONTEXT_MAX_PENDING];   // VAOs pending to be deleted on this context
+    int pendingVaoCount;                // Number of VAOs pending to be deleted
+    unsigned int pendingFbos[RL_CONTEXT_MAX_PENDING];   // FBOs pending to be deleted on this context
+    int pendingFboCount;                // Number of FBOs pending to be deleted
     struct rlglDataItem *next;          // Next item in the list
 } rlglDataItem;
 
 static rlglDataItem *rlglDataHead = NULL;       // List of contexts
-static rlglData *rlActiveContextData = NULL;    // Cached pointer to active context data
+static rlglDataItem *rlActiveContextItem = NULL; // Cached pointer to active context item
 
-// Find context data by id, create it if not found
-static rlglData *rlFindContextData(int context)
+static void rlUnloadFramebufferObject(unsigned int fboId); // Unload framebuffer and attachments (OpenGL id, active context)
+
+// Find context item by id, create it if not found
+static rlglDataItem *rlFindContextItem(int context)
 {
     for (rlglDataItem *item = rlglDataHead; item != NULL; item = item->next)
     {
-        if (item->contextId == context) return &item->data;
+        if (item->contextId == context) return item;
     }
 
     // Not found, insert new item at the start of the list
     rlglDataItem *newItem = (rlglDataItem *)RL_CALLOC(1, sizeof(rlglDataItem));
     newItem->contextId = context;
+
+    // Assign a tag not used by any other live context
+    // NOTE: First context (no other context alive) always uses tag 0 (plain OpenGL ids)
+    if (rlglDataHead != NULL)
+    {
+        for (unsigned int tag = 1; tag < RL_CONTEXT_MAX_TAGS; tag++)
+        {
+            bool used = false;
+            for (rlglDataItem *item = rlglDataHead; item != NULL; item = item->next) if (item->tag == tag) { used = true; break; }
+            if (!used) { newItem->tag = tag; break; }
+        }
+    }
+
     newItem->next = rlglDataHead;
     rlglDataHead = newItem;
 
-    return &newItem->data;
+    return newItem;
+}
+
+// Find context item by tag, NULL if no live context uses the tag
+static rlglDataItem *rlFindContextItemByTag(unsigned int tag)
+{
+    for (rlglDataItem *item = rlglDataHead; item != NULL; item = item->next)
+    {
+        if (item->tag == tag) return item;
+    }
+
+    return NULL;
 }
 
 // Destroy context data by id
@@ -1161,10 +1205,10 @@ static void rlDestroyContextData(int context)
             if (previous == NULL) rlglDataHead = item->next;
             else previous->next = item->next;
 
-            if (rlActiveContextData == &item->data)
+            if (rlActiveContextItem == item)
             {
                 // Active context destroyed, fallback to first available (or none)
-                rlActiveContextData = (rlglDataHead != NULL)? &rlglDataHead->data : NULL;
+                rlActiveContextItem = rlglDataHead;
                 rlActiveContext = (rlglDataHead != NULL)? rlglDataHead->contextId : 0;
             }
 
@@ -1176,15 +1220,48 @@ static void rlDestroyContextData(int context)
     }
 }
 
-// Get active context data
-static inline rlglData *rlGetActiveContextData(void)
+// Get active context item
+static inline rlglDataItem *rlGetActiveContextItem(void)
 {
-    if (rlActiveContextData == NULL) rlActiveContextData = rlFindContextData(rlActiveContext);
+    if (rlActiveContextItem == NULL) rlActiveContextItem = rlFindContextItem(rlActiveContext);
 
-    return rlActiveContextData;
+    return rlActiveContextItem;
 }
 
-#define RLGL (*rlGetActiveContextData())
+// Tag an OpenGL object id (VAO/FBO) with the active context
+static unsigned int rlTagContextObject(unsigned int id)
+{
+    if (id == 0) return 0;
+
+    return (id & RL_CONTEXT_OBJECT_MASK) | (rlGetActiveContextItem()->tag << RL_CONTEXT_TAG_SHIFT);
+}
+
+// Get OpenGL object id from a tagged id
+static inline unsigned int rlGetContextObjectId(unsigned int taggedId)
+{
+    return (taggedId & RL_CONTEXT_OBJECT_MASK);
+}
+
+// Check if a tagged object id is owned by the active context
+static inline bool rlIsContextObjectOwned(unsigned int taggedId)
+{
+    return ((taggedId == 0) || ((taggedId >> RL_CONTEXT_TAG_SHIFT) == rlGetActiveContextItem()->tag));
+}
+
+static void rlProcessContextPendingDeletes(void);   // Delete objects pending to be deleted on the active context
+
+// Find another initialized context sharing default resources (default texture and shader), NULL if none
+static rlglDataItem *rlFindSharedResourcesContext(void)
+{
+    for (rlglDataItem *item = rlglDataHead; item != NULL; item = item->next)
+    {
+        if ((item != rlGetActiveContextItem()) && (item->data.State.defaultShaderId != 0)) return item;
+    }
+
+    return NULL;
+}
+
+#define RLGL (rlGetActiveContextItem()->data)
 #endif
 
 #if defined(GRAPHICS_API_OPENGL_ES2) && !defined(GRAPHICS_API_OPENGL_ES3)
@@ -1908,7 +1985,16 @@ void rlDisableShader(void)
 // Enable rendering to texture (fbo)
 void rlEnableFramebuffer(unsigned int id)
 {
-#if (defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2) || defined(GRAPHICS_API_OPENGL_SOFTWARE))
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+    // multi-window: Framebuffers are not shared between contexts
+    if (!rlIsContextObjectOwned(id))
+    {
+        TRACELOG(RL_LOG_WARNING, "FBO: [ID %i] Framebuffer belongs to another context (window), it can only be used on the context that loaded it", id);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, rlGetContextObjectId(id));
+#elif defined(GRAPHICS_API_OPENGL_SOFTWARE)
     glBindFramebuffer(GL_FRAMEBUFFER, id);
 #endif
 }
@@ -1920,7 +2006,11 @@ unsigned int rlGetActiveFramebuffer(void)
 #if (defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2) || defined(GRAPHICS_API_OPENGL_SOFTWARE))
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fboId);
 #endif
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+    return rlTagContextObject((unsigned int)fboId);   // multi-window: Return tagged id, matching rlLoadFramebuffer()
+#else
     return fboId;
+#endif
 }
 
 // Disable rendering to texture
@@ -1942,7 +2032,16 @@ void rlBlitFramebuffer(int srcX, int srcY, int srcWidth, int srcHeight, int dstX
 // Bind framebuffer object (fbo)
 void rlBindFramebuffer(unsigned int target, unsigned int framebuffer)
 {
-#if (defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2) || defined(GRAPHICS_API_OPENGL_SOFTWARE))
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+    // multi-window: Framebuffers are not shared between contexts
+    if (!rlIsContextObjectOwned(framebuffer))
+    {
+        TRACELOG(RL_LOG_WARNING, "FBO: [ID %i] Framebuffer belongs to another context (window), it can only be used on the context that loaded it", framebuffer);
+        glBindFramebuffer(target, 0);
+        return;
+    }
+    glBindFramebuffer(target, rlGetContextObjectId(framebuffer));
+#elif defined(GRAPHICS_API_OPENGL_SOFTWARE)
     glBindFramebuffer(target, framebuffer);
 #endif
 }
@@ -2345,17 +2444,34 @@ void rlglInit(int width, int height)
 #endif
 
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
-    // Init default white texture
-    unsigned char pixels[4] = { 255, 255, 255, 255 };   // 1 pixel RGBA (4 bytes)
-    RLGL.State.defaultTextureId = rlLoadTexture(pixels, 1, 1, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
-    RLGL.State.currentTextureId = RLGL.State.defaultTextureId;
+    // multi-window: Contexts share objects, so default texture and shader are shared by all contexts,
+    // they are only loaded by the first context and unloaded by the last one
+    rlglDataItem *sharedContext = rlFindSharedResourcesContext();
 
-    if (RLGL.State.defaultTextureId != 0) TRACELOG(RL_LOG_INFO, "TEXTURE: [ID %i] Default texture loaded successfully", RLGL.State.defaultTextureId);
-    else TRACELOG(RL_LOG_WARNING, "TEXTURE: Failed to load default texture");
+    if (sharedContext != NULL)
+    {
+        RLGL.State.defaultTextureId = sharedContext->data.State.defaultTextureId;
+        RLGL.State.defaultVShaderId = sharedContext->data.State.defaultVShaderId;
+        RLGL.State.defaultFShaderId = sharedContext->data.State.defaultFShaderId;
+        RLGL.State.defaultShaderId = sharedContext->data.State.defaultShaderId;
+        RLGL.State.defaultShaderLocs = sharedContext->data.State.defaultShaderLocs;
+        RLGL.State.currentTextureId = RLGL.State.defaultTextureId;
+    }
+    else
+    {
+        // Init default white texture
+        unsigned char pixels[4] = { 255, 255, 255, 255 };   // 1 pixel RGBA (4 bytes)
+        RLGL.State.defaultTextureId = rlLoadTexture(pixels, 1, 1, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+        RLGL.State.currentTextureId = RLGL.State.defaultTextureId;
 
-    // Init default Shader (customized for GL 3.3 and ES2)
-    // Loaded: RLGL.State.defaultShaderId + RLGL.State.defaultShaderLocs
-    rlLoadShaderDefault();
+        if (RLGL.State.defaultTextureId != 0) TRACELOG(RL_LOG_INFO, "TEXTURE: [ID %i] Default texture loaded successfully", RLGL.State.defaultTextureId);
+        else TRACELOG(RL_LOG_WARNING, "TEXTURE: Failed to load default texture");
+
+        // Init default Shader (customized for GL 3.3 and ES2)
+        // Loaded: RLGL.State.defaultShaderId + RLGL.State.defaultShaderLocs
+        rlLoadShaderDefault();
+    }
+
     RLGL.State.currentShaderId = RLGL.State.defaultShaderId;
     RLGL.State.currentShaderLocs = RLGL.State.defaultShaderLocs;
 
@@ -2432,12 +2548,19 @@ void rlglClose(void)
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     rlUnloadRenderBatch(RLGL.defaultBatch);
 
-    rlUnloadShaderDefault(); // Unload default shader
+    // multi-window: Default texture and shader are shared by all contexts, only unloaded by the last one
+    if (rlFindSharedResourcesContext() == NULL)
+    {
+        rlUnloadShaderDefault(); // Unload default shader
 
-    glDeleteTextures(1, &RLGL.State.defaultTextureId); // Unload default texture
-    TRACELOG(RL_LOG_INFO, "TEXTURE: [ID %i] Default texture unloaded successfully", RLGL.State.defaultTextureId);
+        glDeleteTextures(1, &RLGL.State.defaultTextureId); // Unload default texture
+        TRACELOG(RL_LOG_INFO, "TEXTURE: [ID %i] Default texture unloaded successfully", RLGL.State.defaultTextureId);
+    }
 
-    rlDestroyContextData(rlActiveContext);  // multi-window: Free this context state
+    // multi-window: Free this context state
+    rlProcessContextPendingDeletes();
+    if (rlGetActiveContextItem()->scratchVaoId != 0) glDeleteVertexArrays(1, &rlGetActiveContextItem()->scratchVaoId);
+    rlDestroyContextData(rlActiveContext);
 #endif
 
 #if defined(GRAPHICS_API_OPENGL_SOFTWARE)
@@ -2449,12 +2572,34 @@ void rlglClose(void)
     if (rlContextCount == 0) isGpuReady = false;
 }
 
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+// multi-window: Delete objects pending to be deleted on the active context
+// WARNING: Active context graphics context must be current
+static void rlProcessContextPendingDeletes(void)
+{
+    rlglDataItem *item = rlGetActiveContextItem();
+
+    for (int i = 0; i < item->pendingVaoCount; i++)
+    {
+        glDeleteVertexArrays(1, &item->pendingVaos[i]);
+        TRACELOG(RL_LOG_INFO, "VAO: [ID %i] Unloaded deferred vertex array data from VRAM (GPU)", item->pendingVaos[i]);
+    }
+    item->pendingVaoCount = 0;
+
+    for (int i = 0; i < item->pendingFboCount; i++) rlUnloadFramebufferObject(item->pendingFbos[i]);
+    item->pendingFboCount = 0;
+}
+#endif
+
 // multi-window: Set the active rlgl context, it is created if needed
+// WARNING: Graphics context for the requested context must be current,
+// objects pending to be deleted on this context are deleted
 int rlSetActiveContext(int context)
 {
     rlActiveContext = context;
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
-    rlActiveContextData = rlFindContextData(context);
+    rlActiveContextItem = rlFindContextItem(context);
+    if ((rlActiveContextItem->pendingVaoCount > 0) || (rlActiveContextItem->pendingFboCount > 0)) rlProcessContextPendingDeletes();
 #endif
     return rlActiveContext;
 }
@@ -3835,7 +3980,7 @@ void *rlReadTexturePixels(unsigned int id, int width, int height, int format)
     // NOTE: This behaviour could be conditioned by graphic driver...
     unsigned int fboId = rlLoadFramebuffer();
 
-    glBindFramebuffer(GL_FRAMEBUFFER, fboId);
+    glBindFramebuffer(GL_FRAMEBUFFER, rlGetContextObjectId(fboId));   // multi-window: Tagged id
     glBindTexture(GL_TEXTURE_2D, 0);
 
     // Attach our texture to FBO
@@ -3934,6 +4079,9 @@ unsigned int rlLoadFramebuffer(void)
     glGenFramebuffers(1, &fboId);         // Create the framebuffer object
     glBindFramebuffer(GL_FRAMEBUFFER, 0); // Unbind any framebuffer
 #endif
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+    fboId = rlTagContextObject(fboId);    // multi-window: Tag framebuffer with owner context
+#endif
 
     return fboId;
 }
@@ -3943,7 +4091,13 @@ unsigned int rlLoadFramebuffer(void)
 void rlFramebufferAttach(unsigned int id, unsigned int texId, int attachType, int texType, int mipLevel)
 {
 #if (defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2) || defined(GRAPHICS_API_OPENGL_SOFTWARE))
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+    // multi-window: Framebuffers are not shared between contexts
+    if (!rlIsContextObjectOwned(id)) { TRACELOG(RL_LOG_WARNING, "FBO: [ID %i] Framebuffer belongs to another context (window), can not attach", id); return; }
+    glBindFramebuffer(GL_FRAMEBUFFER, rlGetContextObjectId(id));
+#else
     glBindFramebuffer(GL_FRAMEBUFFER, id);
+#endif
 
     switch (attachType)
     {
@@ -3983,7 +4137,13 @@ bool rlFramebufferComplete(unsigned int id)
     bool result = false;
 
 #if (defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2) || defined(GRAPHICS_API_OPENGL_SOFTWARE))
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+    // multi-window: Framebuffers are not shared between contexts
+    if (!rlIsContextObjectOwned(id)) { TRACELOG(RL_LOG_WARNING, "FBO: [ID %i] Framebuffer belongs to another context (window), can not check status", id); return false; }
+    glBindFramebuffer(GL_FRAMEBUFFER, rlGetContextObjectId(id));
+#else
     glBindFramebuffer(GL_FRAMEBUFFER, id);
+#endif
 
     GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
 
@@ -4009,11 +4169,10 @@ bool rlFramebufferComplete(unsigned int id)
     return result;
 }
 
-// Unload framebuffer from GPU memory
-// WARNING: All attached depth-textures/renderbuffers are also deleted
-void rlUnloadFramebuffer(unsigned int id)
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2) || defined(GRAPHICS_API_OPENGL_SOFTWARE)
+// Unload framebuffer object and depth attachment (OpenGL id, must be owned by active context)
+static void rlUnloadFramebufferObject(unsigned int id)
 {
-#if (defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2) || defined(GRAPHICS_API_OPENGL_SOFTWARE))
     // Query depth attachment to automatically delete texture/renderbuffer
     int depthType = 0;
     glBindFramebuffer(GL_FRAMEBUFFER, id);   // Bind framebuffer to query depth texture type
@@ -4035,6 +4194,29 @@ void rlUnloadFramebuffer(unsigned int id)
     glDeleteFramebuffers(1, &id);
 
     TRACELOG(RL_LOG_INFO, "FBO: [ID %i] Unloaded framebuffer from VRAM (GPU)", id);
+}
+#endif
+
+// Unload framebuffer from GPU memory
+// WARNING: All attached depth-textures/renderbuffers are also deleted
+// NOTE: multi-window: Framebuffers owned by another context are deleted next time that context is activated
+void rlUnloadFramebuffer(unsigned int id)
+{
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+    if (rlIsContextObjectOwned(id)) rlUnloadFramebufferObject(rlGetContextObjectId(id));
+    else
+    {
+        rlglDataItem *owner = rlFindContextItemByTag(id >> RL_CONTEXT_TAG_SHIFT);
+
+        // NOTE: If owner context does not exist anymore, framebuffer was already deleted with it
+        if (owner != NULL)
+        {
+            if (owner->pendingFboCount < RL_CONTEXT_MAX_PENDING) owner->pendingFbos[owner->pendingFboCount++] = rlGetContextObjectId(id);
+            else TRACELOG(RL_LOG_WARNING, "FBO: [ID %i] Too many deferred framebuffer deletions, framebuffer not unloaded", id);
+        }
+    }
+#elif defined(GRAPHICS_API_OPENGL_SOFTWARE)
+    rlUnloadFramebufferObject(id);
 #endif
 }
 
@@ -4123,14 +4305,35 @@ void rlUpdateVertexBufferElements(unsigned int id, const void *data, int dataSiz
 }
 
 // Enable vertex array object (VAO)
+// NOTE: multi-window: VAOs are not shared between contexts, if the VAO belongs to another context,
+// a context scratch VAO is bound (with all attributes disabled) and false is returned,
+// so vertex buffers (shared between contexts) must be bound and configured manually
 bool rlEnableVertexArray(unsigned int vaoId)
 {
     bool result = false;
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     if (RLGL.ExtSupported.vao)
     {
-        glBindVertexArray(vaoId);
-        result = true;
+        if (rlIsContextObjectOwned(vaoId))
+        {
+            glBindVertexArray(rlGetContextObjectId(vaoId));
+            result = true;
+        }
+        else
+        {
+            rlglDataItem *item = rlGetActiveContextItem();
+            if (item->scratchVaoId == 0) glGenVertexArrays(1, &item->scratchVaoId);
+            glBindVertexArray(item->scratchVaoId);
+
+            // Reset scratch VAO attributes state, it could keep previous draw configuration
+            GLint maxAttribs = 16;
+            glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &maxAttribs);
+            for (int i = 0; i < maxAttribs; i++)
+            {
+                glDisableVertexAttribArray(i);
+                if (RLGL.ExtSupported.instancing) glVertexAttribDivisor(i, 0);
+            }
+        }
     }
 #endif
     return result;
@@ -4229,6 +4432,7 @@ unsigned int rlLoadVertexArray(void)
 
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     if (RLGL.ExtSupported.vao) glGenVertexArrays(1, &vaoId);
+    vaoId = rlTagContextObject(vaoId);  // multi-window: Tag vertex array with owner context
 #endif
 
     return vaoId;
@@ -4257,14 +4461,30 @@ void rlSetVertexAttributeDivisor(unsigned int index, int divisor)
 }
 
 // Unload vertex array object (VAO)
+// NOTE: multi-window: VAOs owned by another context are deleted next time that context is activated
 void rlUnloadVertexArray(unsigned int vaoId)
 {
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     if (RLGL.ExtSupported.vao)
     {
-        glBindVertexArray(0);
-        glDeleteVertexArrays(1, &vaoId);
-        TRACELOG(RL_LOG_INFO, "VAO: [ID %i] Unloaded vertex array data from VRAM (GPU)", vaoId);
+        if (rlIsContextObjectOwned(vaoId))
+        {
+            unsigned int id = rlGetContextObjectId(vaoId);
+            glBindVertexArray(0);
+            glDeleteVertexArrays(1, &id);
+            TRACELOG(RL_LOG_INFO, "VAO: [ID %i] Unloaded vertex array data from VRAM (GPU)", vaoId);
+        }
+        else
+        {
+            rlglDataItem *owner = rlFindContextItemByTag(vaoId >> RL_CONTEXT_TAG_SHIFT);
+
+            // NOTE: If owner context does not exist anymore, vertex array was already deleted with it
+            if (owner != NULL)
+            {
+                if (owner->pendingVaoCount < RL_CONTEXT_MAX_PENDING) owner->pendingVaos[owner->pendingVaoCount++] = rlGetContextObjectId(vaoId);
+                else TRACELOG(RL_LOG_WARNING, "VAO: [ID %i] Too many deferred vertex array deletions, vertex array not unloaded", vaoId);
+            }
+        }
     }
 #endif
 }

@@ -124,10 +124,8 @@
 // Global variables
 //----------------------------------------------------------------------------------
 // Default font provided by raylib
-// NOTE: Default font is loaded on InitWindow()/InitWindowPro() and disposed on CloseWindow() [module: core]
-// multi-window: Every window has its own graphics context, so one default font is loaded per window
-static Font defaultFonts[MAX_WINDOWS] = { 0 };
-#define defaultFont defaultFonts[GetActiveWindowContext()]
+// NOTE: Default font is loaded on InitWindow() and disposed on CloseWindow() [module: core]
+static Font defaultFont = { 0 };
 
 // Text vertical line spacing in pixels (between lines)
 static int textLineSpacing = 2;

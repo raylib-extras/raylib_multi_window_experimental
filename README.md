@@ -29,7 +29,10 @@ int rlGetActiveContext(void);                                                   
 
 ### Limitations
   * The max number of windows is set in config.h with `MAX_WINDOWS` (can be overridden with a compiler define). The default is 4
-  * Every window has it's own OpenGL context, thus must load it's own textures, shaders, and models. Textures, shaders, and models loaded in one window context will not be availabie in a different window context. Thus you must call LoadTexture for every window that needs a texture, even if it's the same file used in another window.
+  * Every window has it's own OpenGL context, but all window contexts share their objects. Textures, shaders, meshes and models only need to be loaded once (from any window) and can be used in every window. They stay valid while any window is open, so unload them before closing the last window. The default font, default texture and default shader are also shared.
+  * Render textures (and any framebuffer created with rlLoadFramebuffer) are the exception: framebuffers can not be shared between OpenGL contexts. A render texture's `texture` can be drawn in any window, but BeginTextureMode only works in the window that loaded it (other windows get a warning and draw to the screen instead).
+  * Meshes drawn in a window that did not load them use a slightly slower path (their vertex buffers are bound on every draw, because vertex array objects (VAOs) are not shared between contexts). For best performance, load meshes in the window that draws them most.
+  * VAO and framebuffer ids returned by rlgl (`Mesh.vaoId`, `RenderTexture.id`) are tagged with their owner context in the upper 8 bits when more than one window exists. Use them through rlgl functions, not directly with raw OpenGL calls.
   * Input state (keyboard, mouse, gamepad) is shared by all windows. Mouse position is relative to the window the mouse was last over.
   * WindowShouldClose works on the active window, if you have multiple windows you need to check it for each window and choose when you want to exit your game loop. The exit key (ESC by default) requests all windows to close.
   * Is is your job to know what windows are open and closed. CloseWindow closes the active window, if other windows remain open, the lowest open window ID becomes the active window.

@@ -2161,6 +2161,21 @@ int InitPlatform(void)
     // Init OpenGL context
     if (rlGetVersion() != RL_OPENGL_SOFTWARE)
     {
+        // multi-window: Additional windows share OpenGL objects (textures, buffers, shaders) with existing windows
+        // NOTE: SDL shares with the current context, so an existing window context is made current first
+        int shareWindowId = -1;
+        for (int i = 0; (i < MAX_WINDOWS) && (shareWindowId < 0); i++)
+        {
+            if ((i != activeWindowContext) && (platformWindow[i].glContext != NULL)) shareWindowId = i;
+        }
+
+        if (shareWindowId >= 0)
+        {
+            SDL_GL_MakeCurrent(platformWindow[shareWindowId].window, platformWindow[shareWindowId].glContext);
+            SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
+        }
+        else SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
+
         platformWindow[activeWindowContext].glContext = SDL_GL_CreateContext(platformWindow[activeWindowContext].window);
     }
 
